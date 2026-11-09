@@ -1,1 +1,1 @@
-# football-tactical-models
+# tactical-models
