@@ -5,3 +5,4 @@ runs/
 checkpoints/
 *.pt
 .DS_Store
+proposal/

@@ -1,6 +1,16 @@
 # CLAUDE.md — tactical-models
 
-Model code for the CSC413 project *"Thinking Fast and Slow on the Pitch"*: a GNN + Hierarchical Reasoning Model (HRM) that takes 4 s of tracking data for 22 players + ball (5 Hz, 20 steps) and forecasts the next 4 s (20 steps) for every agent. **Status and milestones live in [plan.md](plan.md)** — read it first and update it when you finish or change something.
+Model code for the CSC413 project *"Thinking Fast and Slow on the Pitch"*, which forecasts the next 4 s (20 steps at 5 Hz) for 22 players + ball from 4 s of tracking. **This repo's job is the shared graph encoder and the interchangeable cores behind it**: a baseline LSTM core and the HRM core, plus the shared decoder. **Current focus and milestones live in [plan.md](plan.md).** Read it first, and update it when you finish or change something. Don't start work plan.md lists as out of scope.
+
+## Architecture contract
+```
+GraphEncoder(batch)  -> x̃ (B, 23, d)          per-frame GAT + GRU shared over agents, d = 128
+Core(x̃, batch)       -> z (B, 23, d_out)      IdentityCore (B3) | LSTMCore | HRMCore
+Decoder(z)           -> Δ (B, 20, 23, 2)      metres; forecast = last_pos + cumsum(Δ)
+```
+- `batch` is the loader's dict. Cores may read `context`, `last_event`, `team`, `agent_type`, `mask_obs` from it, but never encoder internals. The encoder doesn't know which core follows it.
+- Swapping cores must not require changing the encoder or decoder.
+- **Deviation from the proposal:** the proposal's B1 LSTM sees no graph. Here the LSTM baseline is `GraphEncoder + LSTMCore`, so the LSTM-vs-HRM comparison isolates the core. State this in the report.
 
 ## Read before writing model code
 1. `../data-pipeline/proposal/proposal.tex` — §4 "Model Architecture" (graph encoder, HRM core, decoder, baselines B1–B4, ablations A1–A5) is the spec.
