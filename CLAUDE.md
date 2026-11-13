@@ -1,0 +1,47 @@
+# CLAUDE.md — tactical-models
+
+Model code for the CSC413 project *"Thinking Fast and Slow on the Pitch"*: a GNN + Hierarchical Reasoning Model (HRM) that takes 4 s of tracking data for 22 players + ball (5 Hz, 20 steps) and forecasts the next 4 s (20 steps) for every agent. **Status and milestones live in [plan.md](plan.md)** — read it first and update it when you finish or change something.
+
+## Read before writing model code
+1. `../data-pipeline/proposal/proposal.tex` — §4 "Model Architecture" (graph encoder, HRM core, decoder, baselines B1–B4, ablations A1–A5) is the spec.
+2. `../data-pipeline/plan.md` §6 "Hand-off to the GNN" — what the encoder gets and the first target (B3).
+3. `../data-pipeline/CLAUDE.md` — data interface cheat-sheet and invariants.
+4. `../data-pipeline/exploratory-data-analysis/dfl_metrica/README.md` — full tensor table, slot layout, carry-over loop example.
+
+## Three sibling repos (each its own GitHub repo)
+```
+hierarchical-tactics-football/        not a repo itself — never run git here
+  data-pipeline/      data, loader (soccer_dataset.py), proposal     -> read-only from here
+  tactical-models/    this repo: encoder, HRM core, baselines, training
+  research-evaluation/  later: metrics, error analysis, figures
+```
+Clone all three side by side. Start sessions in this repo with read access to the data repo:
+`claude --add-dir ../data-pipeline` (or `/add-dir ../data-pipeline`).
+
+## Getting data
+Never copy the loader or `.npz` files into this repo. Use [htf/data.py](htf/data.py):
+```python
+from htf.data import SoccerWindows, make_loader, carry_over_batches, edge_features
+train = SoccerWindows(split="train", augment=True)        # train | val | test | metrica
+val   = SoccerWindows(split="val")
+loader = make_loader(train, batch_size=64, shuffle=True)
+```
+Data root defaults to `../data-pipeline/exploratory-data-analysis/dfl_metrica`; override with `HTF_DATA_ROOT`.
+Key shapes (B, N = 23): `x_obs (B,20,N,9)` normalized; `mask_obs`, `mask_fut (B,20,N)`; `y_fut (B,20,N,2)` and `last_pos (B,N,2)` in metres; `agent_type`, `team`, `role (B,N)`; `context (B,3)`; `last_event (B,)`; `edge_features(pos, team, mask) -> (...,N,N,4)` in the units of `pos`.
+
+## Invariants
+- Slots 0–10 home, 11–21 away, 22 ball. Models must be permutation-equivariant over agents: no slot-index or player-identity embeddings.
+- Mask missing agents in attention/messages and in the loss (`mask_fut`); don't rely on zeroed features.
+- Predict displacements, cumsum, add to `last_pos`; losses and reported errors in **metres**.
+- Report ADE/FDE at 1–4 s, players and ball separately, transition vs settled, mean ± std over 3 seeds.
+- Selection on `val` only; touch `test` and `metrica` only for final numbers. Models evaluated on Metrica train with `role_mode="gk_only"`.
+- Ethics: never report fatigue/load features per player; no rankings of named players.
+
+## Git
+Commit and push only within this repo. Don't edit `../data-pipeline` from a session here — if the data or loader needs a change, write it up (or ask) and make it in a data-pipeline session.
+
+## Commands
+```bash
+pip install -r requirements.txt
+python -c "from htf.data import SoccerWindows; print(len(SoccerWindows(split='train')))"   # 12427
+```
