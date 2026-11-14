@@ -1,0 +1,34 @@
+"""Encoder -> core -> decoder. Build a model with `build_model("b3")`."""
+
+from __future__ import annotations
+
+import torch
+from torch import nn
+
+from .cores import Core, IdentityCore
+from .decoder import Decoder
+from .encoder import GraphEncoder
+
+CORES = {"b3": IdentityCore}   # add "lstm": LSTMCore, "hrm": HRMCore here
+
+
+class Forecaster(nn.Module):
+    """forecast (B, 20, N, 2) in metres = last_pos + cumsum(decoder(core(encoder(batch))))."""
+
+    def __init__(self, encoder: GraphEncoder, core: Core, decoder: Decoder):
+        super().__init__()
+        self.encoder, self.core, self.decoder = encoder, core, decoder
+
+    def forward(self, batch: dict) -> torch.Tensor:
+        z = self.core(self.encoder(batch), batch)
+        return batch["last_pos"].unsqueeze(1) + self.decoder(z).cumsum(dim=1)
+
+
+def build_model(core: str = "b3", d: int = 128, **encoder_kw) -> Forecaster:
+    encoder = GraphEncoder(d=d, **encoder_kw)
+    core_module = CORES[core](d)
+    return Forecaster(encoder, core_module, Decoder(d_in=core_module.d_out, d_hidden=d))
+
+
+def to_device(batch: dict, device) -> dict:
+    return {k: v.to(device) if torch.is_tensor(v) else v for k, v in batch.items()}

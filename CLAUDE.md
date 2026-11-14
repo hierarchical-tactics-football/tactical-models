@@ -54,4 +54,8 @@ Commit and push only within this repo. Don't edit `../data-pipeline` from a sess
 ```bash
 pip install -r requirements.txt
 python -c "from htf.data import SoccerWindows; print(len(SoccerWindows(split='train')))"   # 12427
+python3 tests/test_models.py        # shapes, agent-order equivariance, masking (run after any model change)
+python3 scripts/check_b2.py         # metrics reproduce the constant-velocity reference
+python3 scripts/overfit_batch.py    # --core b3: a model must overfit one batch
 ```
+Build models with `htf.models.build_model("b3")`; register new cores in `CORES` in [htf/models/__init__.py](htf/models/__init__.py). On a Mac, MPS has bugs with `nn.GRUCell` and with reductions over 5-D tensors (see plan.md, "Implementation notes"); check new modules on both CPU and MPS.
