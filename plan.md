@@ -12,7 +12,7 @@ batch ──► GraphEncoder ──► x̃ (B,23,128) ──► Core ──► z
 
 The interface contract is in [CLAUDE.md](CLAUDE.md#architecture-contract). For context, the full project (baselines B1–B4, ablations A1–A5, carry-over, the Metrica cross-test, the report) is in `../data-pipeline/proposal/proposal.tex` §4 and Table 3. Most of that is **not** this repo's job right now; see "Out of scope" below.
 
-**Status (2026-11-13):** encoder, `IdentityCore` and decoder are implemented (B3, 340k parameters). Tests pass and B3 overfits one batch. B3 trained for a short run and beats B2 on `val` (see item 5). `LSTMCore` implemented and tested, not yet trained. Longer B3 run finished (val player ADE@4s 1.90 m).
+**Status (2026-11-15):** `HRMCore` implemented and smoke-tested, ready for its first run. Earlier: encoder, `IdentityCore` and decoder are implemented (B3, 340k parameters). Tests pass and B3 overfits one batch. B3 trained for a short run and beats B2 on `val` (see item 5). `LSTMCore` trained once (30-minute cap): ties B3 within noise. Longer B3 run finished (val player ADE@4s 1.90 m).
 
 ## Now: Week 2, graph encoder only (Rayyan)
 1. [x] Package layout: `htf/metrics.py` ✓, `htf/baselines.py` ✓ (B2), `scripts/` ✓, `tests/` ✓, `htf/models/{encoder,cores,decoder}.py` ✓ (`build_model("b3")` in `htf/models/__init__.py`), `htf/train.py` ✓.
@@ -34,9 +34,9 @@ The interface contract is in [CLAUDE.md](CLAUDE.md#architecture-contract). For c
 6. [x] Freeze the `Core` interface (docstring in `htf/models/cores.py`, shape/equivariance/masking tests in `tests/test_models.py`) so `LSTMCore` and `HRMCore` drop in without touching the encoder.
 
 ## Next
-- `LSTMCore` ✓ implemented (`htf/models/cores.py`, `--core lstm`): 2-layer LSTM per agent unrolled for 20 steps, input x̃ + a learned step embedding, final hidden state → shared decoder. 606k parameters in total (340k for B3). It sees only its own agent's x̃: no message passing in the core, no context. Passes the shape, equivariance and masking tests and overfits one batch on CPU (4.21 → 0.43 m in 200 steps, batch 16); forward and backward are finite on MPS. **Not trained yet.**
-- First LSTM run, once the longer B3 run has finished (they'd compete for the GPU): `python3 htf/train.py --core lstm --seed 0 --max-minutes 30`, then compare with `runs/b3_s0_long` (B3: 1.90 m player ADE@4s at 19 epochs).
-- `HRMCore` (Inayah): plugged into the same interface; segments and refinement live inside the core.
+- `LSTMCore` ✓ implemented (`htf/models/cores.py`, `--core lstm`): 2-layer LSTM per agent unrolled for 20 steps, input x̃ + a learned step embedding, final hidden state → shared decoder. 606k parameters in total (340k for B3). It sees only its own agent's x̃: no message passing in the core, no context. Passes the shape, equivariance and masking tests and overfits one batch on CPU (4.21 → 0.43 m in 200 steps, batch 16); forward and backward are finite on MPS. **Trained** (`python3 htf/train.py --core lstm --seed 0 --max-minutes 30`, 16 epochs at about 110 s each, stopped by the time cap, best epoch 16, `runs/lstm_s0`): val player ADE@4s **1.93 m**, FDE@1 / 2 / 4 s 0.55 / 1.61 / 4.48 m, ball ADE@4s 8.08 m, FDE@4s 15.77 m. Against B3 (1.90 m at 19 epochs, 1.96 m at epoch 16), this is a tie: the gap is smaller than the ±0.04 m epoch-to-epoch noise. Ball is also tied (8.08 vs 8.14 m). So a per-agent LSTM on top of the encoder adds nothing measurable over no core, with one seed and runs that hadn't converged. The LSTM core is also about 20% slower per epoch.
+- `HRMCore` ✓ implemented (`htf/models/cores.py`, `--core hrm`), as proposal §4: `z_L (B,23,d)`, `z_H (B,3,d)` with slots by `agent_type` (in possession, out of possession, context/ball), N_c = 2 cycles × T = 4 steps, M = 4 deeply supervised segments (detached between segments, full backprop within), post-norm RMSNorm + SwiGLU blocks without biases. `f_L` attention gets a per-head bias from the last observed step's edge features; `c` embeds `context`, `last_event`, `last_event_by`; decoder input is `z_L + B(z_H)`. 451k core parameters, 791k in total. Tests pass; overfits one batch on CPU (4.28 → 0.33 m in 200 steps, batch 16); gradients finite on CPU and MPS; 1-epoch smoke test on MPS: about 97 s per epoch, val player ADE@4s 2.43 m (B3 2.52, LSTM 2.31 at epoch 1). Coordinate with Inayah, who owns the HRM core per the proposal.
+- **Next run (user starts it):** `caffeinate -i python3 htf/train.py --core hrm --seed 0 --epochs 16`, about 30–40 minutes. Compare its best-so-far player ADE@4s at epoch 16 with B3 (1.94 m) and the LSTM (1.93 m), per the fixed-epoch rule in findings.md.
 
 ## Out of scope for now
 These belong to later weeks or other repos. Don't start them here yet: carry-over training, B4 (compute-matched stack), ablations A1–A5, the Metrica cross-dataset test, and error analysis and figures (`../research-evaluation`).
@@ -52,6 +52,8 @@ These belong to later weeks or other repos. Don't start them here yet: carry-ove
 AdamW, lr 3e-4, batch 64, ≤ 60 epochs with early stopping on `val`, d = 128, y-reflection augmentation on train (`augment=True`), 3 seeds for reported numbers.
 
 ## Changelog
+- **2026-11-15**: Analysis of B3 vs LSTM moved to the new `findings.md` (why per-agent depth can't help, under-training, fixed-epoch comparison rule). Contract: cores may read any non-target batch field and may return one z per segment; `Forecaster.forward_all` and `training_loss` added, used by `htf/train.py` and `scripts/overfit_batch.py`. `HRMCore` added and registered as `hrm`.
+- **2026-11-15**: LSTM seed 0, 16 epochs (30-minute cap): val player ADE@4s 1.93 m, ball 8.08 m; ties B3 (1.90 / 8.14 m) within noise.
 - **2026-11-14**: `LSTMCore` added and registered as `lstm`; tests now run over every registered core. Longer B3 run (`runs/b3_s0_long`, 19 epochs / 30 minutes): val player ADE@4s 1.90 m, ball 8.14 m.
 - **2026-11-14**: `htf/train.py`. B3 seed 0, 6 epochs (9-minute cap): val player ADE@4s 2.04 m vs B2 2.97 m; ball 8.93 vs 13.46 m.
 - **2026-11-13**: `GraphEncoder`, `IdentityCore`, `Decoder`, `Forecaster`/`build_model`; `tests/test_models.py`; `scripts/overfit_batch.py` (PASS on MPS).

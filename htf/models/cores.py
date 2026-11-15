@@ -4,9 +4,12 @@ The interface every core follows (frozen; see CLAUDE.md, "Architecture contract"
 
     core = SomeCore(d)                 # d = encoder width
     z = core(x_tilde, batch)           # x_tilde (B, N, d) -> z (B, N, core.d_out)
+                                       #   or a list of z, one per supervised segment (last = final)
 
-- `batch` is the loader's dict. A core may read `context`, `last_event`, `team`, `agent_type`
-  and `mask_obs` from it, but nothing from inside the encoder.
+- `batch` is the loader's dict. A core may read any field except the targets (`y_fut`,
+  `mask_fut`), and nothing from inside the encoder.
+- A core that returns a list gets deep supervision: the training loss is the mean over
+  segments, and evaluation uses the last one (see `Forecaster.forward_all`).
 - `core.d_out` tells the decoder its input width.
 - A core must stay equivariant to agent order and must not mix information into agents that
   were never tracked (`~batch["mask_obs"].any(1)`).
@@ -87,3 +90,124 @@ class LSTMCore(Core):
                 inp = states[k][0]
         seen = batch["mask_obs"].any(dim=1).unsqueeze(-1).to(x_tilde.dtype)       # (B,N,1)
         return inp.view(B, N, d) * seen
+
+
+# --------------------------------------------------------------------------------------------
+# HRM core (proposal §4): fast per-agent states z_L, slow team/context states z_H.
+
+class RMSNorm(nn.Module):
+    """RMS normalisation with a learned gain (torch 2.1 has no nn.RMSNorm)."""
+
+    def __init__(self, d: int, eps: float = 1e-6):
+        super().__init__()
+        self.eps = eps
+        self.weight = nn.Parameter(torch.ones(d))
+
+    def forward(self, x):
+        return x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps) * self.weight
+
+
+class SwiGLU(nn.Module):
+    def __init__(self, d: int, expansion: float = 8 / 3):
+        super().__init__()
+        h = int(round(d * expansion / 8)) * 8
+        self.gate = nn.Linear(d, h, bias=False)
+        self.up = nn.Linear(d, h, bias=False)
+        self.down = nn.Linear(h, d, bias=False)
+
+    def forward(self, x):
+        return self.down(nn.functional.silu(self.gate(x)) * self.up(x))
+
+
+class HRMBlock(nn.Module):
+    """Post-norm Transformer block, no biases: x = norm(x + attn(x)); x = norm(x + swiglu(x)).
+
+    `attn_bias` (B, heads, N, N) is added to the attention logits; `key_mask` (B, N) bool drops keys.
+    """
+
+    def __init__(self, d: int, heads: int = 4):
+        super().__init__()
+        self.heads, self.dh = heads, d // heads
+        self.qkv = nn.Linear(d, 3 * d, bias=False)
+        self.out = nn.Linear(d, d, bias=False)
+        self.ff = SwiGLU(d)
+        self.norm1, self.norm2 = RMSNorm(d), RMSNorm(d)
+
+    def forward(self, x, key_mask=None, attn_bias=None):
+        B, N, d = x.shape
+        q, k, v = self.qkv(x).view(B, N, 3, self.heads, self.dh).permute(2, 0, 3, 1, 4)  # (B,H,N,dh)
+        s = torch.matmul(q, k.transpose(-1, -2)) / self.dh ** 0.5                         # (B,H,N,N)
+        if attn_bias is not None:
+            s = s + attn_bias
+        if key_mask is not None:
+            s = s.masked_fill(~key_mask[:, None, None, :], -1e9)
+        o = torch.matmul(torch.softmax(s, dim=-1), v).transpose(1, 2).reshape(B, N, d)
+        x = self.norm1(x + self.out(o))
+        return self.norm2(x + self.ff(x))
+
+
+class HRMCore(Core):
+    """Hierarchical reasoning core.
+
+    z_L (B, N, d): one state per agent, updated every step by f_L (attention over agents that
+    reads the last observed step's edge features). z_H (B, 3, d): one state per slot of
+    `agent_type` (0 in-possession team, 1 out-of-possession team, 2 context, paired with the
+    ball), updated every T steps by f_H from attention-pooled agent states P(z_L) and the
+    match context c. B(z_H) gives each agent its slot's vector.
+
+    One segment is N_c * T low-level steps. M segments run in sequence, each starting from the
+    previous segment's detached state, and each returns z = (z_L + B(z_H)) for deep supervision.
+    Agents never tracked in the window get z = 0 and are masked from attention and pooling.
+    """
+
+    def __init__(self, d: int = 128, heads: int = 4, n_cycles: int = 2, t_steps: int = 4,
+                 n_segments: int = 4, n_events: int = 9, d_emb: int = 16):
+        super().__init__()
+        from .encoder import EDGE_SCALE
+
+        self.d_out, self.d = d, d
+        self.n_cycles, self.t_steps, self.n_segments = n_cycles, t_steps, n_segments
+        self.f_L, self.f_H = HRMBlock(d, heads), HRMBlock(d, heads)
+        self.edge_bias = nn.Linear(4, heads, bias=False)
+        self.register_buffer("edge_scale", torch.tensor(EDGE_SCALE), persistent=False)
+        self.pool_query = nn.Parameter(torch.randn(3, d) * 0.02)
+        self.pool_key = nn.Linear(d, d, bias=False)
+        self.pool_value = nn.Linear(d, d, bias=False)
+        self.event_emb = nn.Embedding(n_events, d_emb)
+        self.event_by_emb = nn.Embedding(3, d_emb)
+        self.context_mlp = nn.Sequential(nn.Linear(3 + 2 * d_emb, d, bias=False), nn.SiLU(),
+                                         nn.Linear(d, d, bias=False))
+        self.z_L0 = nn.Parameter(torch.randn(d) * 0.02)
+        self.z_H0 = nn.Parameter(torch.randn(3, d) * 0.02)
+
+    def _pool(self, z_L, slot, seen):
+        """P(z_L): (B,N,d) -> (B,3,d), attention-pooled over the agents of each slot."""
+        scores = torch.einsum("kd,bnd->bkn", self.pool_query, self.pool_key(z_L)) / self.d ** 0.5
+        valid = (slot.transpose(1, 2) > 0) & seen.unsqueeze(1)                             # (B,3,N)
+        attn = torch.softmax(scores.masked_fill(~valid, -1e9), dim=-1) * valid.to(scores.dtype)
+        return torch.matmul(attn, self.pool_value(z_L))
+
+    def forward(self, x_tilde: torch.Tensor, batch: dict) -> list:
+        from htf.data import edge_features
+
+        B, N, d = x_tilde.shape
+        seen = batch["mask_obs"].any(dim=1)                                                # (B,N)
+        seen_f = seen.unsqueeze(-1).to(x_tilde.dtype)
+        slot = nn.functional.one_hot(batch["agent_type"], 3).to(x_tilde.dtype)            # (B,N,3)
+        e = edge_features(batch["obs_pos"][:, -1], batch["team"], batch["mask_obs"][:, -1]) / self.edge_scale
+        attn_bias = self.edge_bias(e).permute(0, 3, 1, 2)                                  # (B,H,N,N)
+        c = self.context_mlp(torch.cat([batch["context"], self.event_emb(batch["last_event"]),
+                                        self.event_by_emb(batch["last_event_by"])], dim=-1))
+        c = c.unsqueeze(1)                                                                 # (B,1,d)
+
+        z_L = self.z_L0.expand(B, N, d)
+        z_H = self.z_H0.expand(B, 3, d)
+        outputs = []
+        for _ in range(self.n_segments):
+            for i in range(1, self.n_cycles * self.t_steps + 1):
+                z_L = self.f_L(z_L + torch.matmul(slot, z_H) + x_tilde, key_mask=seen, attn_bias=attn_bias)
+                if i % self.t_steps == 0:
+                    z_H = self.f_H(z_H + self._pool(z_L, slot, seen) + c)
+            outputs.append((z_L + torch.matmul(slot, z_H)) * seen_f)
+            z_L, z_H = z_L.detach(), z_H.detach()
+        return outputs

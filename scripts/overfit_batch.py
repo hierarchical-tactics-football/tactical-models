@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from htf.baselines import constant_velocity  # noqa: E402
 from htf.data import SoccerWindows, make_loader  # noqa: E402
 from htf.metrics import masked_ade_loss  # noqa: E402
-from htf.models import build_model, to_device  # noqa: E402
+from htf.models import build_model, to_device, training_loss  # noqa: E402
 
 
 def main():
@@ -40,7 +40,7 @@ def main():
     opt = torch.optim.AdamW(model.parameters(), lr=1e-3)
     t0 = time.time()
     for step in range(1, args.steps + 1):
-        loss = masked_ade_loss(model(batch), batch["y_fut"], batch["mask_fut"])
+        loss = training_loss(model, batch)
         opt.zero_grad()
         loss.backward()
         opt.step()

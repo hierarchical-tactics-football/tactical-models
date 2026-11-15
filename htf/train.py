@@ -6,7 +6,11 @@
 
 Trains on `train` (with y-reflection augmentation), validates on `val` every epoch, keeps the epoch
 with the lowest player ADE@4s on `val`, and stops after `--patience` epochs without improvement.
-`test` and `metrica` are never loaded here. Outputs go to runs/<core>_s<seed>/:
+`test` and `metrica` are never loaded here. Multi-segment cores (HRM) are trained on the mean
+loss over segments and evaluated on the last.
+
+Compare cores at a fixed number of epochs (`--epochs E`), not with `--max-minutes`: a time cap
+gives slower cores fewer epochs. See findings.md. Outputs go to runs/<core>_s<seed>/:
 best.pt, history.json, final_val.txt. The core is picked by name from `htf.models.CORES`.
 """
 
@@ -26,8 +30,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from htf.baselines import constant_velocity  # noqa: E402
 from htf.data import SoccerWindows, make_loader  # noqa: E402
-from htf.metrics import ErrorMeter, format_table, masked_ade_loss  # noqa: E402
-from htf.models import CORES, build_model, to_device  # noqa: E402
+from htf.metrics import ErrorMeter, format_table  # noqa: E402
+from htf.models import CORES, build_model, to_device, training_loss  # noqa: E402
 
 SELECT = ("player", "all")
 SELECT_KEY = "ADE@4s"
@@ -95,7 +99,7 @@ def main():
         t0, total, n = time.time(), 0.0, 0
         for batch in train_loader:
             batch = to_device(batch, args.device)
-            loss = masked_ade_loss(model(batch), batch["y_fut"], batch["mask_fut"])
+            loss = training_loss(model, batch)
             if not torch.isfinite(loss):
                 raise RuntimeError(f"non-finite training loss at epoch {epoch}, step {n}")
             opt.zero_grad()

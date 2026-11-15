@@ -6,11 +6,16 @@ Model code for the CSC413 project *"Thinking Fast and Slow on the Pitch"*, which
 ```
 GraphEncoder(batch)  -> x̃ (B, 23, d)          per-frame GAT + GRU shared over agents, d = 128
 Core(x̃, batch)       -> z (B, 23, d_out)      IdentityCore (B3) | LSTMCore | HRMCore
+                        or [z_1, ..., z_M]     one per supervised segment (HRM); last = final
 Decoder(z)           -> Δ (B, 20, 23, 2)      metres; forecast = last_pos + cumsum(Δ)
 ```
-- `batch` is the loader's dict. Cores may read `context`, `last_event`, `team`, `agent_type`, `mask_obs` from it, but never encoder internals. The encoder doesn't know which core follows it.
+- `batch` is the loader's dict. Cores may read any field except the targets (`y_fut`, `mask_fut`), and never encoder internals. The encoder doesn't know which core follows it.
+- A core returning a list gets deep supervision: `training_loss` (in `htf/models/__init__.py`) averages the loss over segments; `Forecaster.forward` returns the last segment's forecast for evaluation.
 - Swapping cores must not require changing the encoder or decoder.
 - **Deviation from the proposal:** the proposal's B1 LSTM sees no graph. Here the LSTM baseline is `GraphEncoder + LSTMCore`, so the LSTM-vs-HRM comparison isolates the core. State this in the report.
+
+## Findings
+Qualitative results and what we learned from each run go in [findings.md](findings.md), with dated sections. plan.md has status only. **Compare cores at a fixed epoch count (`--epochs E`), never at a fixed time budget**; findings.md explains why.
 
 ## Read before writing model code
 1. `../data-pipeline/proposal/proposal.tex` — §4 "Model Architecture" (graph encoder, HRM core, decoder, baselines B1–B4, ablations A1–A5) is the spec.
@@ -58,4 +63,4 @@ python3 tests/test_models.py        # shapes, agent-order equivariance, masking 
 python3 scripts/check_b2.py         # metrics reproduce the constant-velocity reference
 python3 scripts/overfit_batch.py    # --core b3: a model must overfit one batch
 ```
-Build models with `htf.models.build_model("b3")`; register new cores in `CORES` in [htf/models/__init__.py](htf/models/__init__.py). On a Mac, MPS has bugs with `nn.GRUCell` and with reductions over 5-D tensors (see plan.md, "Implementation notes"); check new modules on both CPU and MPS.
+Build models with `htf.models.build_model("b3" | "lstm" | "hrm")`; register new cores in `CORES` in [htf/models/__init__.py](htf/models/__init__.py). On a Mac, MPS has bugs with `nn.GRUCell` and with reductions over 5-D tensors (see plan.md, "Implementation notes"); check new modules on both CPU and MPS.

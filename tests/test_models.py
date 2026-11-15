@@ -34,7 +34,9 @@ def test_shapes():
         batch, model = _batch(), _model(core)
         x = model.encoder(batch)
         assert x.shape == (8, 23, 128)
-        assert model.core(x, batch).shape == (8, 23, model.core.d_out)
+        zs = model.core(x, batch)
+        for z in ([zs] if torch.is_tensor(zs) else zs):
+            assert z.shape == (8, 23, model.core.d_out)
         pred = model(batch)
         assert pred.shape == batch["y_fut"].shape and torch.isfinite(pred).all()
 
@@ -66,7 +68,9 @@ def test_missing_agents_are_ignored():
         keep = torch.arange(23) != 3
         assert torch.allclose(a[:, :, keep], b[:, :, keep], atol=1e-5)
         assert (x[:, 3] == 0).all()                     # never-tracked agent has a zero representation
-        assert (model.core(x, hidden)[:, 3] == 0).all()
+        zs = model.core(x, hidden)
+        for z in ([zs] if torch.is_tensor(zs) else zs):
+            assert (z[:, 3] == 0).all()
 
 
 if __name__ == "__main__":
