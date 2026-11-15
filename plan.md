@@ -12,14 +12,23 @@ batch ──► GraphEncoder ──► x̃ (B,23,128) ──► Core ──► z
 
 The interface contract is in [CLAUDE.md](CLAUDE.md#architecture-contract). For context, the full project (baselines B1–B4, ablations A1–A5, carry-over, the Metrica cross-test, the report) is in `../data-pipeline/proposal/proposal.tex` §4 and Table 3. Most of that is **not** this repo's job right now; see "Out of scope" below.
 
-**Status (2026-11-13):** encoder, `IdentityCore` and decoder are implemented (B3, 340k parameters). Tests pass and B3 overfits one batch. Next: `htf/train.py` and the full B3 run.
+**Status (2026-11-13):** encoder, `IdentityCore` and decoder are implemented (B3, 340k parameters). Tests pass and B3 overfits one batch. B3 trained for a short run and beats B2 on `val` (see item 5). Next: `LSTMCore`.
 
 ## Now: Week 2, graph encoder only (Rayyan)
-1. [ ] Package layout: `htf/metrics.py` ✓, `htf/baselines.py` ✓ (B2), `scripts/` ✓, `tests/` ✓, `htf/models/{encoder,cores,decoder}.py` ✓ (`build_model("b3")` in `htf/models/__init__.py`), `htf/train.py`.
+1. [x] Package layout: `htf/metrics.py` ✓, `htf/baselines.py` ✓ (B2), `scripts/` ✓, `tests/` ✓, `htf/models/{encoder,cores,decoder}.py` ✓ (`build_model("b3")` in `htf/models/__init__.py`), `htf/train.py` ✓.
 2. [x] `htf/metrics.py`: masked errors in metres, ADE@h and FDE@h for h = 1–4 s, split by player/ball and by transition/settled. Check: B2 constant velocity (velocity over the last 0.4 s) on all DFL matches gives player **FDE** ≈ 0.86 / 2.54 / 7.17 m at 1 / 2 / 4 s and ball FDE ≈ 28.9 m at 4 s (`../data-pipeline/plan.md` §2; those numbers are point errors at the horizon).
 3. [x] `GraphEncoder`: `x_obs[:, t]` plus `agent_type` and `role` embeddings; edges from `edge_features(obs_pos[:, t], team, mask_obs[:, t])`, scaled by (52.5, 34, 52.5); 2 GAT-style layers with messages `MLP([h_n, h_m, e_nm])` and masked attention; a GRU shared across agents over the 20 steps, giving `x̃ (B,23,128)`.
 4. [x] `Decoder` (MLP per agent → 20 displacements) and `IdentityCore`, which together give **B3**.
-5. [ ] B3: overfit one batch ✓ (`scripts/overfit_batch.py`: 4.77 → 0.68 m in 300 steps; constant velocity on that batch is 3.67 m). Still to do: `htf/train.py`, train on `train`, early-stop on `val`, report against B2.
+5. [x] B3 trained (`python3 htf/train.py --core b3 --seed 0 --max-minutes 9`, seed 0). It stopped on the time budget after 6 epochs (about 80 s each), not on early stopping; best epoch 5. On `val` (metres), all DFL-val windows:
+
+   | | B2 | B3 |
+   |---|---:|---:|
+   | player ADE@4s | 2.97 | 2.04 |
+   | player FDE@1 / 2 / 4 s | 0.85 / 2.48 / 6.95 | 0.59 / 1.69 / 4.73 |
+   | ball ADE@4s | 13.46 | 8.93 |
+   | ball FDE@4s | 28.24 | 17.13 |
+
+   B3 beats B2 on every horizon and in both phases, so the encoder works. This is a short run: the val error was still falling (2.04 at epoch 5), so it is not B3's final number. The reported B3 needs the full schedule (≤ 60 epochs, patience 8) and 3 seeds, run together with the other cores. Results are in `runs/b3_s0/` (not committed).
 6. [x] Freeze the `Core` interface (docstring in `htf/models/cores.py`, shape/equivariance/masking tests in `tests/test_models.py`) so `LSTMCore` and `HRMCore` drop in without touching the encoder.
 
 ## Next: once B3 works
@@ -40,6 +49,7 @@ These belong to later weeks or other repos. Don't start them here yet: carry-ove
 AdamW, lr 3e-4, batch 64, ≤ 60 epochs with early stopping on `val`, d = 128, y-reflection augmentation on train (`augment=True`), 3 seeds for reported numbers.
 
 ## Changelog
+- **2026-11-14**: `htf/train.py`. B3 seed 0, 6 epochs (9-minute cap): val player ADE@4s 2.04 m vs B2 2.97 m; ball 8.93 vs 13.46 m.
 - **2026-11-13**: `GraphEncoder`, `IdentityCore`, `Decoder`, `Forecaster`/`build_model`; `tests/test_models.py`; `scripts/overfit_batch.py` (PASS on MPS).
 - **2026-11-13**: `htf/metrics.py` (ErrorMeter, masked ADE loss), `htf/baselines.py` (B2), `scripts/check_b2.py`. B2 on all DFL: player FDE 0.86 / 2.54 / 7.17 m, ball FDE@4s 28.88 m, matching data-pipeline.
 - **2026-11-13**: Re-scoped plan to this repo's job (shared encoder + swappable cores). Added the architecture contract to CLAUDE.md. Noted the LSTM-baseline deviation.
