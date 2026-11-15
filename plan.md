@@ -12,7 +12,7 @@ batch ──► GraphEncoder ──► x̃ (B,23,128) ──► Core ──► z
 
 The interface contract is in [CLAUDE.md](CLAUDE.md#architecture-contract). For context, the full project (baselines B1–B4, ablations A1–A5, carry-over, the Metrica cross-test, the report) is in `../data-pipeline/proposal/proposal.tex` §4 and Table 3. Most of that is **not** this repo's job right now; see "Out of scope" below.
 
-**Status (2026-11-13):** encoder, `IdentityCore` and decoder are implemented (B3, 340k parameters). Tests pass and B3 overfits one batch. B3 trained for a short run and beats B2 on `val` (see item 5). Next: `LSTMCore`.
+**Status (2026-11-13):** encoder, `IdentityCore` and decoder are implemented (B3, 340k parameters). Tests pass and B3 overfits one batch. B3 trained for a short run and beats B2 on `val` (see item 5). `LSTMCore` implemented and tested, not yet trained. Longer B3 run finished (val player ADE@4s 1.90 m).
 
 ## Now: Week 2, graph encoder only (Rayyan)
 1. [x] Package layout: `htf/metrics.py` ✓, `htf/baselines.py` ✓ (B2), `scripts/` ✓, `tests/` ✓, `htf/models/{encoder,cores,decoder}.py` ✓ (`build_model("b3")` in `htf/models/__init__.py`), `htf/train.py` ✓.
@@ -28,11 +28,14 @@ The interface contract is in [CLAUDE.md](CLAUDE.md#architecture-contract). For c
    | ball ADE@4s | 13.46 | 8.93 |
    | ball FDE@4s | 28.24 | 17.13 |
 
+   **Longer run** (`--max-minutes 30`, 19 epochs, `runs/b3_s0_long`, still stopped by the time cap): best epoch 18, val player ADE@4s **1.90 m**, player FDE@1 / 2 / 4 s 0.50 / 1.57 / 4.48 m, ball ADE@4s 8.14 m, ball FDE@4s 15.87 m. Improvement is slow and noisy now (val ADE@4s moved 2.01 → 1.94 → 1.90 over epochs 8–18, with ±0.04 wobble between epochs), and train loss is still falling (2.16 m), so B3 has not converged; early stopping with patience 8 would not have triggered yet. Expect the full schedule to need more than 19 epochs (about 30+ minutes per run).
+
    B3 beats B2 on every horizon and in both phases, so the encoder works. This is a short run: the val error was still falling (2.04 at epoch 5), so it is not B3's final number. The reported B3 needs the full schedule (≤ 60 epochs, patience 8) and 3 seeds, run together with the other cores. Results are in `runs/b3_s0/` (not committed).
 6. [x] Freeze the `Core` interface (docstring in `htf/models/cores.py`, shape/equivariance/masking tests in `tests/test_models.py`) so `LSTMCore` and `HRMCore` drop in without touching the encoder.
 
-## Next: once B3 works
-- `LSTMCore`: the LSTM baseline, plugged into the same encoder and decoder.
+## Next
+- `LSTMCore` ✓ implemented (`htf/models/cores.py`, `--core lstm`): 2-layer LSTM per agent unrolled for 20 steps, input x̃ + a learned step embedding, final hidden state → shared decoder. 606k parameters in total (340k for B3). It sees only its own agent's x̃: no message passing in the core, no context. Passes the shape, equivariance and masking tests and overfits one batch on CPU (4.21 → 0.43 m in 200 steps, batch 16); forward and backward are finite on MPS. **Not trained yet.**
+- First LSTM run, once the longer B3 run has finished (they'd compete for the GPU): `python3 htf/train.py --core lstm --seed 0 --max-minutes 30`, then compare with `runs/b3_s0_long` (B3: 1.90 m player ADE@4s at 19 epochs).
 - `HRMCore` (Inayah): plugged into the same interface; segments and refinement live inside the core.
 
 ## Out of scope for now
@@ -49,6 +52,7 @@ These belong to later weeks or other repos. Don't start them here yet: carry-ove
 AdamW, lr 3e-4, batch 64, ≤ 60 epochs with early stopping on `val`, d = 128, y-reflection augmentation on train (`augment=True`), 3 seeds for reported numbers.
 
 ## Changelog
+- **2026-11-14**: `LSTMCore` added and registered as `lstm`; tests now run over every registered core. Longer B3 run (`runs/b3_s0_long`, 19 epochs / 30 minutes): val player ADE@4s 1.90 m, ball 8.14 m.
 - **2026-11-14**: `htf/train.py`. B3 seed 0, 6 epochs (9-minute cap): val player ADE@4s 2.04 m vs B2 2.97 m; ball 8.93 vs 13.46 m.
 - **2026-11-13**: `GraphEncoder`, `IdentityCore`, `Decoder`, `Forecaster`/`build_model`; `tests/test_models.py`; `scripts/overfit_batch.py` (PASS on MPS).
 - **2026-11-13**: `htf/metrics.py` (ErrorMeter, masked ADE loss), `htf/baselines.py` (B2), `scripts/check_b2.py`. B2 on all DFL: player FDE 0.86 / 2.54 / 7.17 m, ball FDE@4s 28.88 m, matching data-pipeline.

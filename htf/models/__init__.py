@@ -1,15 +1,15 @@
-"""Encoder -> core -> decoder. Build a model with `build_model("b3")`."""
+"""Encoder -> core -> decoder. Build a model with `build_model("b3")` or `build_model("lstm")`."""
 
 from __future__ import annotations
 
 import torch
 from torch import nn
 
-from .cores import Core, IdentityCore
+from .cores import Core, IdentityCore, LSTMCore
 from .decoder import Decoder
 from .encoder import GraphEncoder
 
-CORES = {"b3": IdentityCore}   # add "lstm": LSTMCore, "hrm": HRMCore here
+CORES = {"b3": IdentityCore, "lstm": LSTMCore}   # add "hrm": HRMCore here
 
 
 class Forecaster(nn.Module):
