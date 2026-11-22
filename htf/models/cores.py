@@ -167,11 +167,20 @@ class HRMCore(Core):
       full backprop through all N_c * T steps.
     - `n_segments_eval`: segments to run in eval mode (`model.eval()`), default = `n_segments`.
       Set it higher than `n_segments` to test more refinement at test time than in training (A2).
+
+    History option (not in the proposal; tests the "single-vector bottleneck" in findings.md):
+    - `history=True`: each high-level slot also reads its own 4 s history straight from the raw
+      input `x_obs`. Every observed frame t gives one vector per slot, the masked mean over that
+      slot's tracked agents of MLP(x_obs[:, t]) + a learned frame embedding (so in-possession
+      team, out-of-possession team, ball). Before each f_H update, z_H attends over its slot's
+      20 frames and adds the result to f_H's input. Mean pooling keeps agent-order equivariance,
+      and untracked agents never enter the mean.
     """
 
     def __init__(self, d: int = 128, heads: int = 4, n_cycles: int = 2, t_steps: int = 4,
                  n_segments: int = 4, n_events: int = 9, d_emb: int = 16,
-                 one_step_grad: bool = False, n_segments_eval: int | None = None):
+                 one_step_grad: bool = False, n_segments_eval: int | None = None,
+                 history: bool = False, n_features: int = 9, t_obs: int = 20):
         super().__init__()
         from .encoder import EDGE_SCALE
 
@@ -191,6 +200,30 @@ class HRMCore(Core):
                                          nn.Linear(d, d, bias=False))
         self.z_L0 = nn.Parameter(torch.randn(d) * 0.02)
         self.z_H0 = nn.Parameter(torch.randn(3, d) * 0.02)
+        self.history = history
+        if history:
+            self.hist_in = nn.Sequential(nn.Linear(n_features, d, bias=False), nn.SiLU(),
+                                         nn.Linear(d, d, bias=False))
+            self.hist_time = nn.Parameter(torch.randn(t_obs, d) * 0.02)
+            self.hist_query = nn.Linear(d, d, bias=False)
+            self.hist_key = nn.Linear(d, d, bias=False)
+            self.hist_value = nn.Linear(d, d, bias=False)
+
+    def _slot_history(self, batch, slot):
+        """(B,3,T,d) per-frame slot summaries and (B,3,T) bool: frame has a tracked agent in slot."""
+        x, m = batch["x_obs"], batch["mask_obs"].to(slot.dtype)                         # (B,T,N,F), (B,T,N)
+        h = self.hist_in(x) + self.hist_time[: x.shape[1], None, :]                     # (B,T,N,d)
+        w = m.unsqueeze(-1) * slot.unsqueeze(1)                                         # (B,T,N,3)
+        count = w.sum(2)                                                                # (B,T,3)
+        hist = torch.matmul(w.transpose(2, 3), h) / count.clamp(min=1).unsqueeze(-1)  # (B,T,3,d)
+        return hist.transpose(1, 2).contiguous(), (count > 0).transpose(1, 2)           # matmul, not einsum: MPS
+
+    def _read_history(self, z_H, hist, valid):
+        """z_H (B,3,d) attends over its own slot's frames: (B,3,d)."""
+        q = self.hist_query(z_H.contiguous()).unsqueeze(2)    # (B,3,1,d); MPS crashes on an expanded z_H
+        scores = (q * self.hist_key(hist)).sum(-1) / self.d ** 0.5                      # (B,3,T)
+        attn = torch.softmax(scores.masked_fill(~valid, -1e9), dim=-1) * valid.to(scores.dtype)
+        return torch.matmul(attn.unsqueeze(2), self.hist_value(hist)).squeeze(2)
 
     def _pool(self, z_L, slot, seen):
         """P(z_L): (B,N,d) -> (B,3,d), attention-pooled over the agents of each slot."""
@@ -212,6 +245,9 @@ class HRMCore(Core):
                                         self.event_by_emb(batch["last_event_by"])], dim=-1))
         c = c.unsqueeze(1)                                                                 # (B,1,d)
 
+        if self.history:
+            hist, hist_valid = self._slot_history(batch, slot)
+
         z_L = self.z_L0.expand(B, N, d)
         z_H = self.z_H0.expand(B, 3, d)
         outputs = []
@@ -223,7 +259,8 @@ class HRMCore(Core):
                 with torch.set_grad_enabled(torch.is_grad_enabled() and (not self.one_step_grad or i == n_steps)):
                     z_L = self.f_L(z_L + torch.matmul(slot, z_H) + x_tilde, key_mask=seen, attn_bias=attn_bias)
                     if i % self.t_steps == 0:
-                        z_H = self.f_H(z_H + self._pool(z_L, slot, seen) + c)
+                        read = self._read_history(z_H, hist, hist_valid) if self.history else 0
+                        z_H = self.f_H(z_H + self._pool(z_L, slot, seen) + c + read)
             outputs.append((z_L + torch.matmul(slot, z_H)) * seen_f)
             z_L, z_H = z_L.detach(), z_H.detach()
         return outputs

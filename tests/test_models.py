@@ -24,13 +24,17 @@ def _batch(n=8):
     return next(iter(make_loader(SoccerWindows(split="val"), batch_size=n, shuffle=True)))
 
 
+VARIANTS = {**{c: (c, {}) for c in CORES}, "hrm+history": ("hrm", {"history": True})}
+
+
 def _model(core="b3"):
     torch.manual_seed(0)
-    return build_model(core).eval()
+    name, kw = VARIANTS[core]
+    return build_model(name, core_kw=kw).eval()
 
 
 def test_shapes():
-    for core in CORES:
+    for core in VARIANTS:
         batch, model = _batch(), _model(core)
         x = model.encoder(batch)
         assert x.shape == (8, 23, 128)
@@ -42,7 +46,7 @@ def test_shapes():
 
 
 def test_agent_order_equivariance():
-    for core in CORES:
+    for core in VARIANTS:
         batch, model = _batch(), _model(core)
         perm = torch.randperm(23)
         shuffled = {k: v.index_select(PER_AGENT[k], perm) if k in PER_AGENT else v for k, v in batch.items()}
@@ -53,7 +57,7 @@ def test_agent_order_equivariance():
 
 def test_missing_agents_are_ignored():
     """Hiding an agent, then changing its features, must not change anyone else's forecast."""
-    for core in CORES:
+    for core in VARIANTS:
         batch, model = _batch(), _model(core)
         hidden = dict(batch)
         hidden["mask_obs"] = batch["mask_obs"].clone()

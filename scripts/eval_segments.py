@@ -38,6 +38,8 @@ def main():
         core_kw["n_segments"] = train_args["segments"]
     if train_args.get("one_step_grad"):
         core_kw["one_step_grad"] = True
+    if train_args.get("history"):
+        core_kw["history"] = True
     model = build_model("hrm", core_kw=core_kw).to(args.device)
     model.load_state_dict(ckpt["model"])
     m_train = model.core.n_segments

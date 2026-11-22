@@ -116,3 +116,22 @@ Per seed, player ADE@4s: B3 1.85 / 1.84 / 1.87, LSTM 1.89 / 1.86 / 1.85, HRM 1.8
 **2. Ball: HRM is lowest on average but not reliably.** 7.81 against 7.90 m, but HRM's own spread (± 0.14) covers that gap, and seed 2 (7.92) is no better than B3. One seed (s1, 7.65) drives the mean. Report as "no significant difference"; at most a hint, consistent with the ball being the only agent tied to the context slot.
 **3. HRM is the most consistent model** on players (std 0.006 vs 0.015–0.021 m), but its ball error varies most across seeds.
 **4. Seed noise is about ±0.02 m on players and ±0.1–0.3 m on the ball.** Use these as the bar for any HRM change.
+
+## 2026-11-22: HRM + history (3 seeds)
+
+`--history` (not in the proposal): each high-level slot attends over its own 20-frame summary of the raw input (masked mean over the slot's agents of MLP(`x_obs[:, t]`) + frame embedding) before every f_H update. 859k parameters (HRM 791k). `runs/hrmhist_s<seed>_full`, same schedule. Mean ± std over 3 seeds, `val`, metres.
+
+| | B3 | HRM | HRM + history |
+|---|---:|---:|---:|
+| best epochs | 41 / 48 / 30 | 34 / 30 / 31 | 18 / 35 / 38 |
+| player ADE@4s | 1.85 ± 0.02 | 1.86 ± 0.01 | 1.86 ± 0.01 |
+| player ADE@4s, transition / settled | 2.07 / 1.66 | 2.07 / 1.67 | 2.07 / 1.68 |
+| ball ADE@4s | 7.90 ± 0.03 | 7.81 ± 0.14 | **7.63 ± 0.06** |
+| ball FDE@4s | 15.52 ± 0.07 | 15.27 ± 0.26 | **14.99 ± 0.08** |
+
+Per seed, ball ADE@4s: B3 7.91 / 7.87 / 7.92, HRM 7.86 / 7.65 / 7.92, HRM + history 7.69 / 7.63 / 7.58.
+
+**1. Ball: the first consistent gain.** Every history seed beats every B3 seed. Ball ADE@4s is 3.4% lower than B3 (−0.27 m, about 10× B3's seed std) and FDE@4s 0.53 m lower. It is also more stable than plain HRM (std 0.06 vs 0.14).
+**2. Players: unchanged.** 1.86 m, same as HRM and B3. The history only feeds the high-level slots, and players' own forecasts don't benefit.
+**3. Why the ball:** the ball is the only agent whose high-level slot is its own history (slot 2 = ball + context). Seeing its own 4 s path in detail helps predict the next pass or carry, which the encoder's final GRU state apparently compresses away.
+**4. Not yet attributable to the hierarchy.** HRM + history gets information no other model gets. The control is B3 (or the LSTM) with the same history read; if it gains as much, the gain is the information, not HRM. Until then, report it as "extra history helps the ball", not "HRM helps".
