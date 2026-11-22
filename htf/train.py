@@ -3,6 +3,9 @@
     python3 htf/train.py --core b3 --seed 0
     python3 htf/train.py --core b3 --epochs 1            # smoke test
     python3 htf/train.py --core b3 --max-minutes 9       # stop starting new epochs after 9 minutes
+    python3 htf/train.py --core hrm --one-step-grad      # HRM with the one-step gradient
+    python3 htf/train.py --core hrm --segments 1         # ablation A2: no refinement (M = 1)
+    python3 htf/train.py --core hrm --history            # high-level slots read the raw 4 s history
 
 Trains on `train` (with y-reflection augmentation), validates on `val` every epoch, keeps the epoch
 with the lowest player ADE@4s on `val`, and stops after `--patience` epochs without improvement.
@@ -72,7 +75,19 @@ def main():
     ap.add_argument("--max-minutes", type=float, default=None, help="don't start a new epoch after this long")
     ap.add_argument("--device", default=default_device())
     ap.add_argument("--out", default=None, help="default: runs/<core>_s<seed>")
+    ap.add_argument("--segments", type=int, default=None, help="HRM: training segments M (default 4)")
+    ap.add_argument("--one-step-grad", action="store_true", help="HRM: one-step gradient instead of full backprop")
+    ap.add_argument("--history", action="store_true", help="HRM: high-level slots also read the raw 4 s history")
     args = ap.parse_args()
+    core_kw = {}
+    if args.segments is not None:
+        core_kw["n_segments"] = args.segments
+    if args.one_step_grad:
+        core_kw["one_step_grad"] = True
+    if args.history:
+        core_kw["history"] = True
+    if core_kw and args.core != "hrm":
+        ap.error("--segments, --one-step-grad and --history only apply to --core hrm")
 
     random.seed(args.seed)
     np.random.seed(args.seed)
@@ -86,7 +101,7 @@ def main():
     b2 = b2_on(val_loader)
     print("B2 constant velocity on val (metres)\n" + format_table(b2) + "\n", flush=True)
 
-    model = build_model(args.core).to(args.device)
+    model = build_model(args.core, core_kw=core_kw).to(args.device)
     n_params = sum(p.numel() for p in model.parameters())
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     print(f"{args.core}: {n_params / 1e3:.0f}k parameters on {args.device}, "

@@ -24,13 +24,17 @@ def _batch(n=8):
     return next(iter(make_loader(SoccerWindows(split="val"), batch_size=n, shuffle=True)))
 
 
+VARIANTS = {**{c: (c, {}) for c in CORES}, "hrm+history": ("hrm", {"history": True})}
+
+
 def _model(core="b3"):
     torch.manual_seed(0)
-    return build_model(core).eval()
+    name, kw = VARIANTS[core]
+    return build_model(name, core_kw=kw).eval()
 
 
 def test_shapes():
-    for core in CORES:
+    for core in VARIANTS:
         batch, model = _batch(), _model(core)
         x = model.encoder(batch)
         assert x.shape == (8, 23, 128)
@@ -42,7 +46,7 @@ def test_shapes():
 
 
 def test_agent_order_equivariance():
-    for core in CORES:
+    for core in VARIANTS:
         batch, model = _batch(), _model(core)
         perm = torch.randperm(23)
         shuffled = {k: v.index_select(PER_AGENT[k], perm) if k in PER_AGENT else v for k, v in batch.items()}
@@ -53,7 +57,7 @@ def test_agent_order_equivariance():
 
 def test_missing_agents_are_ignored():
     """Hiding an agent, then changing its features, must not change anyone else's forecast."""
-    for core in CORES:
+    for core in VARIANTS:
         batch, model = _batch(), _model(core)
         hidden = dict(batch)
         hidden["mask_obs"] = batch["mask_obs"].clone()
@@ -71,6 +75,30 @@ def test_missing_agents_are_ignored():
         zs = model.core(x, hidden)
         for z in ([zs] if torch.is_tensor(zs) else zs):
             assert (z[:, 3] == 0).all()
+
+
+def test_hrm_refinement_options():
+    """One-step gradient still trains every module; extra test-time segments only apply in eval."""
+    from htf.models import training_loss
+    batch = _batch()
+    torch.manual_seed(0)
+    full = build_model("hrm").train()
+    torch.manual_seed(0)
+    one = build_model("hrm", core_kw={"one_step_grad": True}).train()
+    one.load_state_dict(full.state_dict())
+    with torch.no_grad():                       # same forward values either way
+        assert torch.allclose(full.forward_all(batch)[-1], one.forward_all(batch)[-1], atol=1e-5)
+    training_loss(one, batch).backward()
+    for name, p in one.named_parameters():
+        if name in ("core.z_L0", "core.z_H0"):  # initial states sit before the no-grad steps
+            continue
+        assert p.grad is not None and torch.isfinite(p.grad).all(), name
+    assert one.encoder.parameters().__next__().grad.abs().sum() > 0
+
+    model = build_model("hrm", core_kw={"n_segments_eval": 7})
+    assert len(model.train().forward_all(batch)) == 4
+    assert len(model.eval().forward_all(batch)) == 7
+    assert model(batch).shape == batch["y_fut"].shape
 
 
 if __name__ == "__main__":

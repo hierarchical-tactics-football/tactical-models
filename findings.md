@@ -35,3 +35,103 @@ Epoch-to-epoch noise in player ADE@4s is about ±0.04 m within one run. Treat ga
 **Note for HRM runs:** HRM's training loss is the mean over its 4 segments, and early segments are worse than the last, so its train loss reads higher than the other cores' at the same quality. Compare cores only on `val`, which uses the last segment for every core.
 
 **If HRM also ties:** suspect the encoder's single-vector bottleneck (x̃ is only the final GRU state) and under-training (no LR schedule yet), before concluding that the hierarchy doesn't help.
+
+## 2026-11-21: first HRM run (seed 0, 16 epochs)
+
+`python3 htf/train.py --core hrm --seed 0 --epochs 16`, `runs/hrm_s0`. Best epoch 15. About 31 s per epoch on Inayah's Mac (MPS), much faster than the 97 s smoke-test estimate, and epochs did not slow down during the run.
+
+| | B3 | LSTM core | HRM core |
+|---|---:|---:|---:|
+| best-so-far player ADE@4s at epoch 16 | 1.94 | 1.93 | **1.91** |
+| player FDE@1 / 2 / 4 s | 0.50 / 1.57 / 4.48 | 0.55 / 1.61 / 4.48 | 0.52 / 1.59 / 4.47 |
+| player ADE@4s, transition / settled | 2.12 / 1.71 | 2.13 / 1.76 | 2.10 / 1.74 |
+| ball ADE@4s | 8.14 | 8.08 | **7.89** |
+| ball FDE@4s | 15.87 | 15.77 | **15.38** |
+| parameters | 340k | 606k | 791k |
+
+(B3 and LSTM columns are their best runs from 2026-11-15; B3's is at 19 epochs, so the epoch-16 row is the fair comparison.)
+
+**1. Players: a tie.** 1.91 against 1.93–1.94 m is inside the ±0.05 m single-seed noise. No transition-specific gain either (2.10 vs 2.12 m).
+**2. Ball: a small, possibly real gain.** Ball ADE@4s 7.89 against 8.08–8.14 m (about 3%), and FDE@4s 15.38 against 15.77–15.87 m. Ball is the one agent paired with the context slot of z_H, the only place match context (`context`, `last_event`) enters any model, so this is where context would show first. Needs 3 seeds before claiming it.
+**3. Still improving.** Val error was still falling at epoch 15–16 (train 2.12 m), so this is not HRM's final number; run the full schedule (≤ 60 epochs, patience 8) for all cores.
+
+## 2026-11-21: full schedule, all three cores (seed 0)
+
+Same Mac, same settings: `--epochs 60 --patience 8`, `runs/<core>_s0_full`. Every run stopped on early stopping, not the cap.
+
+| | B3 | LSTM core | HRM core |
+|---|---:|---:|---:|
+| epochs run (best) | 49 (41) | 27 (19) | 42 (34) |
+| s per epoch | 23 | 26 | 32 |
+| player ADE@4s | **1.85** | 1.89 | 1.86 |
+| player FDE@1 / 2 / 4 s | 0.48 / 1.53 / 4.36 | 0.50 / 1.56 / 4.45 | 0.49 / 1.53 / 4.38 |
+| player ADE@4s, transition / settled | 2.07 / 1.66 | 2.12 / 1.69 | 2.08 / 1.67 |
+| ball ADE@4s | 7.91 | 7.99 | **7.86** |
+| ball FDE@4s | 15.55 | 15.63 | **15.34** |
+
+**1. All three tie once trained to convergence.** Player ADE@4s spans 1.85–1.89 m, inside single-seed noise. HRM's ball edge from the 16-epoch run (0.25 m) shrank to 0.05 m against B3; ball FDE@4s is still 0.2 m lower, but that is one seed.
+**2. The 16-epoch "ball gain" was mostly HRM converging faster on the ball, not a better end point.**
+**3. No transition-specific gain** (2.08 vs 2.07 m), so H1's "gain during transitions" is not supported yet.
+**4. Next suspects, per the 2026-11-15 note:** the encoder's single-vector bottleneck (x̃ is only the final GRU state, so the core never sees the time axis) and no LR schedule. The A2 test (more segments at test time) and the one-step gradient comparison are the planned refinement checks.
+
+## 2026-11-21: refinement checks (one-step gradient, A2), seed 0
+
+New options: `--one-step-grad`, `--segments M` (train.py), `n_segments_eval` + `scripts/eval_segments.py` (test-time segment sweep on `val`). Same schedule as above (60 epochs, patience 8).
+
+| HRM variant | epochs (best) | s/epoch | player ADE@4s | player trans. | ball ADE@4s | ball FDE@4s |
+|---|---:|---:|---:|---:|---:|---:|
+| full backprop, M = 4 (`hrm_s0_full`) | 42 (34) | 32 | 1.86 | 2.08 | 7.86 | 15.34 |
+| one-step gradient, M = 4 (`hrm_onestep_s0`) | 47 (39) | 27 | **1.85** | **2.05** | **7.81** | 15.33 |
+| full backprop, M = 1 (`hrm_m1_s0`, A2) | 21 (13) | 25 | 1.90 | 2.15 | 7.84 | **15.26** |
+| B3, for reference | 49 (41) | 23 | 1.85 | 2.07 | 7.91 | 15.55 |
+
+Test-time segment sweep (player ADE@4s on `val`, M_test = 1 / 2 / 4 / 6 / 8 / 12):
+- full backprop, trained M = 4: 1.86 / 1.86 / 1.86 / 1.86 / 1.86 / 1.86
+- one-step, trained M = 4: 1.86 / 1.85 / 1.85 / 1.85 / 1.85 / 1.85
+- trained M = 1: **1.90** / 2.29 / 2.35 / 2.35 / 2.35 / 2.35
+
+**1. One-step gradient ties full backprop**, and is about 15% faster per epoch. Prefer it for the remaining runs unless 3 seeds say otherwise.
+**2. Refinement segments do almost no work at test time.** A model trained with M = 4 gives the same answer after segment 1 as after segment 12: its state reaches a fixed point within the first segment. With the one-step gradient, segments 2–4 improve player ADE by only 0.01 m.
+**3. Deep supervision makes extra segments safe, not useful.** Trained with M = 1, running more segments at test time hurts badly (1.90 → 2.35 m): the model never learned to take its own output as input. Trained with M = 4, extra segments are harmless.
+**4. M = 1 vs M = 4 in training: 1.90 vs 1.86 m**, at the edge of single-seed noise. M = 1 peaked early (epoch 13) and stopped at 21, so the gap may be optimisation, not refinement. Needs 3 seeds.
+**Reading for the report:** unlike ARC-AGI (where refinement gave most of HRM's gain), here the refinement loop contributes little or nothing, and HRM as a whole ties the graph-only B3. Consistent with x̃ being an information bottleneck: refining a state can't add information the core never received.
+
+## 2026-11-22: three seeds (0, 1, 2), full schedule
+
+Same settings as the 2026-11-21 full runs (`--epochs 60 --patience 8`, full backprop for HRM), `runs/<core>_s<seed>_full`. Every run stopped on early stopping. Mean ± std over 3 seeds, `val`, metres.
+
+| | B3 | LSTM core | HRM core |
+|---|---:|---:|---:|
+| best epochs | 41 / 48 / 30 | 19 / 30 / 49 | 34 / 30 / 31 |
+| player ADE@4s | **1.85 ± 0.02** | 1.87 ± 0.02 | 1.86 ± 0.01 |
+| player FDE@4s | 4.37 ± 0.03 | 4.40 ± 0.05 | 4.38 ± 0.01 |
+| player ADE@4s, transition | 2.07 ± 0.01 | 2.09 ± 0.03 | 2.07 ± 0.01 |
+| player ADE@4s, settled | 1.66 ± 0.01 | 1.68 ± 0.02 | 1.67 ± 0.00 |
+| ball ADE@4s | 7.90 ± 0.03 | 7.91 ± 0.09 | **7.81 ± 0.14** |
+| ball FDE@4s | 15.52 ± 0.07 | 15.55 ± 0.13 | **15.27 ± 0.26** |
+
+Per seed, player ADE@4s: B3 1.85 / 1.84 / 1.87, LSTM 1.89 / 1.86 / 1.85, HRM 1.86 / 1.85 / 1.86. Ball ADE@4s: B3 7.91 / 7.87 / 7.92, LSTM 7.99 / 7.91 / 7.82, HRM 7.86 / 7.65 / 7.92.
+
+**1. Players: a confirmed tie.** All three means sit within 0.02 m, inside each other's seed spread, overall and in both phases. H1 ("HRM beats the LSTM at every horizon") is not supported on players.
+**2. Ball: HRM is lowest on average but not reliably.** 7.81 against 7.90 m, but HRM's own spread (± 0.14) covers that gap, and seed 2 (7.92) is no better than B3. One seed (s1, 7.65) drives the mean. Report as "no significant difference"; at most a hint, consistent with the ball being the only agent tied to the context slot.
+**3. HRM is the most consistent model** on players (std 0.006 vs 0.015–0.021 m), but its ball error varies most across seeds.
+**4. Seed noise is about ±0.02 m on players and ±0.1–0.3 m on the ball.** Use these as the bar for any HRM change.
+
+## 2026-11-22: HRM + history (3 seeds)
+
+`--history` (not in the proposal): each high-level slot attends over its own 20-frame summary of the raw input (masked mean over the slot's agents of MLP(`x_obs[:, t]`) + frame embedding) before every f_H update. 859k parameters (HRM 791k). `runs/hrmhist_s<seed>_full`, same schedule. Mean ± std over 3 seeds, `val`, metres.
+
+| | B3 | HRM | HRM + history |
+|---|---:|---:|---:|
+| best epochs | 41 / 48 / 30 | 34 / 30 / 31 | 18 / 35 / 38 |
+| player ADE@4s | 1.85 ± 0.02 | 1.86 ± 0.01 | 1.86 ± 0.01 |
+| player ADE@4s, transition / settled | 2.07 / 1.66 | 2.07 / 1.67 | 2.07 / 1.68 |
+| ball ADE@4s | 7.90 ± 0.03 | 7.81 ± 0.14 | **7.63 ± 0.06** |
+| ball FDE@4s | 15.52 ± 0.07 | 15.27 ± 0.26 | **14.99 ± 0.08** |
+
+Per seed, ball ADE@4s: B3 7.91 / 7.87 / 7.92, HRM 7.86 / 7.65 / 7.92, HRM + history 7.69 / 7.63 / 7.58.
+
+**1. Ball: the first consistent gain.** Every history seed beats every B3 seed. Ball ADE@4s is 3.4% lower than B3 (−0.27 m, about 10× B3's seed std) and FDE@4s 0.53 m lower. It is also more stable than plain HRM (std 0.06 vs 0.14).
+**2. Players: unchanged.** 1.86 m, same as HRM and B3. The history only feeds the high-level slots, and players' own forecasts don't benefit.
+**3. Why the ball:** the ball is the only agent whose high-level slot is its own history (slot 2 = ball + context). Seeing its own 4 s path in detail helps predict the next pass or carry, which the encoder's final GRU state apparently compresses away.
+**4. Not yet attributable to the hierarchy.** HRM + history gets information no other model gets. The control is B3 (or the LSTM) with the same history read; if it gains as much, the gain is the information, not HRM. Until then, report it as "extra history helps the ball", not "HRM helps".
