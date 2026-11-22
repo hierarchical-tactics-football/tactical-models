@@ -95,3 +95,24 @@ Test-time segment sweep (player ADE@4s on `val`, M_test = 1 / 2 / 4 / 6 / 8 / 12
 **3. Deep supervision makes extra segments safe, not useful.** Trained with M = 1, running more segments at test time hurts badly (1.90 → 2.35 m): the model never learned to take its own output as input. Trained with M = 4, extra segments are harmless.
 **4. M = 1 vs M = 4 in training: 1.90 vs 1.86 m**, at the edge of single-seed noise. M = 1 peaked early (epoch 13) and stopped at 21, so the gap may be optimisation, not refinement. Needs 3 seeds.
 **Reading for the report:** unlike ARC-AGI (where refinement gave most of HRM's gain), here the refinement loop contributes little or nothing, and HRM as a whole ties the graph-only B3. Consistent with x̃ being an information bottleneck: refining a state can't add information the core never received.
+
+## 2026-11-22: three seeds (0, 1, 2), full schedule
+
+Same settings as the 2026-11-21 full runs (`--epochs 60 --patience 8`, full backprop for HRM), `runs/<core>_s<seed>_full`. Every run stopped on early stopping. Mean ± std over 3 seeds, `val`, metres.
+
+| | B3 | LSTM core | HRM core |
+|---|---:|---:|---:|
+| best epochs | 41 / 48 / 30 | 19 / 30 / 49 | 34 / 30 / 31 |
+| player ADE@4s | **1.85 ± 0.02** | 1.87 ± 0.02 | 1.86 ± 0.01 |
+| player FDE@4s | 4.37 ± 0.03 | 4.40 ± 0.05 | 4.38 ± 0.01 |
+| player ADE@4s, transition | 2.07 ± 0.01 | 2.09 ± 0.03 | 2.07 ± 0.01 |
+| player ADE@4s, settled | 1.66 ± 0.01 | 1.68 ± 0.02 | 1.67 ± 0.00 |
+| ball ADE@4s | 7.90 ± 0.03 | 7.91 ± 0.09 | **7.81 ± 0.14** |
+| ball FDE@4s | 15.52 ± 0.07 | 15.55 ± 0.13 | **15.27 ± 0.26** |
+
+Per seed, player ADE@4s: B3 1.85 / 1.84 / 1.87, LSTM 1.89 / 1.86 / 1.85, HRM 1.86 / 1.85 / 1.86. Ball ADE@4s: B3 7.91 / 7.87 / 7.92, LSTM 7.99 / 7.91 / 7.82, HRM 7.86 / 7.65 / 7.92.
+
+**1. Players: a confirmed tie.** All three means sit within 0.02 m, inside each other's seed spread, overall and in both phases. H1 ("HRM beats the LSTM at every horizon") is not supported on players.
+**2. Ball: HRM is lowest on average but not reliably.** 7.81 against 7.90 m, but HRM's own spread (± 0.14) covers that gap, and seed 2 (7.92) is no better than B3. One seed (s1, 7.65) drives the mean. Report as "no significant difference"; at most a hint, consistent with the ball being the only agent tied to the context slot.
+**3. HRM is the most consistent model** on players (std 0.006 vs 0.015–0.021 m), but its ball error varies most across seeds.
+**4. Seed noise is about ±0.02 m on players and ±0.1–0.3 m on the ball.** Use these as the bar for any HRM change.
