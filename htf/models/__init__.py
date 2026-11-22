@@ -39,9 +39,10 @@ def training_loss(model: Forecaster, batch: dict) -> torch.Tensor:
     return sum(masked_ade_loss(p, batch["y_fut"], batch["mask_fut"]) for p in preds) / len(preds)
 
 
-def build_model(core: str = "b3", d: int = 128, **encoder_kw) -> Forecaster:
+def build_model(core: str = "b3", d: int = 128, core_kw: dict | None = None, **encoder_kw) -> Forecaster:
+    """`core_kw` goes to the core, e.g. {"one_step_grad": True, "n_segments_eval": 8} for HRM."""
     encoder = GraphEncoder(d=d, **encoder_kw)
-    core_module = CORES[core](d)
+    core_module = CORES[core](d, **(core_kw or {}))
     return Forecaster(encoder, core_module, Decoder(d_in=core_module.d_out, d_hidden=d))
 
 

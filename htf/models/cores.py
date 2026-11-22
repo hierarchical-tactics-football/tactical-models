@@ -158,15 +158,27 @@ class HRMCore(Core):
     One segment is N_c * T low-level steps. M segments run in sequence, each starting from the
     previous segment's detached state, and each returns z = (z_L + B(z_H)) for deep supervision.
     Agents never tracked in the window get z = 0 and are masked from attention and pooling.
+
+    Refinement options (proposal §4 and ablation A2):
+    - `one_step_grad=True`: HRM's one-step gradient approximation. Within each segment every
+      update except the last f_L and the last f_H runs without gradient, so backprop only goes
+      through the final step (plus the inputs x̃, edge bias and c it reads); the learned initial
+      states z_L0, z_H0 then get no gradient, as in HRM's fixed initial states. Default False =
+      full backprop through all N_c * T steps.
+    - `n_segments_eval`: segments to run in eval mode (`model.eval()`), default = `n_segments`.
+      Set it higher than `n_segments` to test more refinement at test time than in training (A2).
     """
 
     def __init__(self, d: int = 128, heads: int = 4, n_cycles: int = 2, t_steps: int = 4,
-                 n_segments: int = 4, n_events: int = 9, d_emb: int = 16):
+                 n_segments: int = 4, n_events: int = 9, d_emb: int = 16,
+                 one_step_grad: bool = False, n_segments_eval: int | None = None):
         super().__init__()
         from .encoder import EDGE_SCALE
 
         self.d_out, self.d = d, d
         self.n_cycles, self.t_steps, self.n_segments = n_cycles, t_steps, n_segments
+        self.one_step_grad = one_step_grad
+        self.n_segments_eval = n_segments_eval or n_segments
         self.f_L, self.f_H = HRMBlock(d, heads), HRMBlock(d, heads)
         self.edge_bias = nn.Linear(4, heads, bias=False)
         self.register_buffer("edge_scale", torch.tensor(EDGE_SCALE), persistent=False)
@@ -203,11 +215,15 @@ class HRMCore(Core):
         z_L = self.z_L0.expand(B, N, d)
         z_H = self.z_H0.expand(B, 3, d)
         outputs = []
-        for _ in range(self.n_segments):
-            for i in range(1, self.n_cycles * self.t_steps + 1):
-                z_L = self.f_L(z_L + torch.matmul(slot, z_H) + x_tilde, key_mask=seen, attn_bias=attn_bias)
-                if i % self.t_steps == 0:
-                    z_H = self.f_H(z_H + self._pool(z_L, slot, seen) + c)
+        n_steps = self.n_cycles * self.t_steps
+        n_segments = self.n_segments if self.training else self.n_segments_eval
+        for _ in range(n_segments):
+            for i in range(1, n_steps + 1):
+                # one-step gradient: only the final f_L and f_H of the segment are differentiated
+                with torch.set_grad_enabled(torch.is_grad_enabled() and (not self.one_step_grad or i == n_steps)):
+                    z_L = self.f_L(z_L + torch.matmul(slot, z_H) + x_tilde, key_mask=seen, attn_bias=attn_bias)
+                    if i % self.t_steps == 0:
+                        z_H = self.f_H(z_H + self._pool(z_L, slot, seen) + c)
             outputs.append((z_L + torch.matmul(slot, z_H)) * seen_f)
             z_L, z_H = z_L.detach(), z_H.detach()
         return outputs
