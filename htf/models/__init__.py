@@ -46,5 +46,20 @@ def build_model(core: str = "b3", d: int = 128, core_kw: dict | None = None, **e
     return Forecaster(encoder, core_module, Decoder(d_in=core_module.d_out, d_hidden=d))
 
 
+def model_kwargs(args: dict) -> tuple[dict, dict]:
+    """(core_kw, encoder_kw) from train.py's arguments (a checkpoint's `args`, or vars(argparse))."""
+    core_kw, encoder_kw = {}, {}
+    for flag, key in (("segments", "n_segments"), ("cycles", "n_cycles"), ("t_steps", "t_steps")):
+        if args.get(flag) is not None:
+            core_kw[key] = args[flag]
+    for flag in ("one_step_grad", "history"):
+        if args.get(flag):
+            core_kw[flag] = True
+    for flag in ("temporal_read", "context"):
+        if args.get(flag):
+            encoder_kw[flag] = True
+    return core_kw, encoder_kw
+
+
 def to_device(batch: dict, device) -> dict:
     return {k: v.to(device) if torch.is_tensor(v) else v for k, v in batch.items()}

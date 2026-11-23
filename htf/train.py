@@ -6,6 +6,9 @@
     python3 htf/train.py --core hrm --one-step-grad      # HRM with the one-step gradient
     python3 htf/train.py --core hrm --segments 1         # ablation A2: no refinement (M = 1)
     python3 htf/train.py --core hrm --history            # high-level slots read the raw 4 s history
+    python3 htf/train.py --core b3 --history             # control: B3 with the same history read
+    python3 htf/train.py --core lstm --temporal-read     # encoder options work with any core (also --context)
+    python3 htf/train.py --core hrm --lr-schedule cosine --cycles 3
 
 Trains on `train` (with y-reflection augmentation), validates on `val` every epoch, keeps the epoch
 with the lowest player ADE@4s on `val`, and stops after `--patience` epochs without improvement.
@@ -21,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import random
 import sys
 import time
@@ -34,7 +38,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from htf.baselines import constant_velocity  # noqa: E402
 from htf.data import SoccerWindows, make_loader  # noqa: E402
 from htf.metrics import ErrorMeter, format_table  # noqa: E402
-from htf.models import CORES, build_model, to_device, training_loss  # noqa: E402
+from htf.models import CORES, build_model, model_kwargs, to_device, training_loss  # noqa: E402
 
 SELECT = ("player", "all")
 SELECT_KEY = "ADE@4s"
@@ -77,17 +81,20 @@ def main():
     ap.add_argument("--out", default=None, help="default: runs/<core>_s<seed>")
     ap.add_argument("--segments", type=int, default=None, help="HRM: training segments M (default 4)")
     ap.add_argument("--one-step-grad", action="store_true", help="HRM: one-step gradient instead of full backprop")
-    ap.add_argument("--history", action="store_true", help="HRM: high-level slots also read the raw 4 s history")
+    ap.add_argument("--cycles", type=int, default=None, help="HRM: high-level cycles N_c (default 2)")
+    ap.add_argument("--t-steps", type=int, default=None, help="HRM: low-level steps per cycle T (default 4)")
+    ap.add_argument("--temporal-read", action="store_true",
+                    help="encoder: x̃ also attends over each agent's per-step GRU states (any core)")
+    ap.add_argument("--context", action="store_true", help="encoder: add a match-context embedding to x̃ (any core)")
+    ap.add_argument("--lr-schedule", default="none", choices=["none", "cosine"],
+                    help="cosine: 1 epoch linear warmup, then cosine to 0 over --epochs, stepped per batch")
+    ap.add_argument("--history", action="store_true",
+                    help="HRM: high-level slots read the raw 4 s history; B3: each agent reads its slot's history (control)")
     args = ap.parse_args()
-    core_kw = {}
-    if args.segments is not None:
-        core_kw["n_segments"] = args.segments
-    if args.one_step_grad:
-        core_kw["one_step_grad"] = True
-    if args.history:
-        core_kw["history"] = True
-    if core_kw and args.core != "hrm":
-        ap.error("--segments, --one-step-grad and --history only apply to --core hrm")
+    core_kw, encoder_kw = model_kwargs(vars(args))
+    hrm_only = {"n_segments", "one_step_grad", "n_cycles", "t_steps"}
+    if args.core != "hrm" and (set(core_kw) & hrm_only or (args.history and args.core != "b3")):
+        ap.error("--segments, --one-step-grad, --cycles, --t-steps only apply to --core hrm; --history to hrm and b3")
 
     random.seed(args.seed)
     np.random.seed(args.seed)
@@ -101,9 +108,14 @@ def main():
     b2 = b2_on(val_loader)
     print("B2 constant velocity on val (metres)\n" + format_table(b2) + "\n", flush=True)
 
-    model = build_model(args.core, core_kw=core_kw).to(args.device)
+    model = build_model(args.core, core_kw=core_kw, **encoder_kw).to(args.device)
     n_params = sum(p.numel() for p in model.parameters())
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
+    sched = None
+    if args.lr_schedule == "cosine":
+        warmup, total_steps = len(train_loader), args.epochs * len(train_loader)
+        sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: (s + 1) / warmup if s < warmup else
+                                                  0.5 * (1 + math.cos(math.pi * min(1.0, (s - warmup) / max(1, total_steps - warmup)))))
     print(f"{args.core}: {n_params / 1e3:.0f}k parameters on {args.device}, "
           f"{len(train_loader)} steps/epoch, seed {args.seed}\n", flush=True)
 
@@ -121,6 +133,8 @@ def main():
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), args.clip)
             opt.step()
+            if sched is not None:
+                sched.step()
             total, n = total + loss.item(), n + 1
 
         val = evaluate(model, val_loader, args.device)

@@ -18,7 +18,7 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from htf.data import SoccerWindows, make_loader  # noqa: E402
-from htf.models import build_model  # noqa: E402
+from htf.models import build_model, model_kwargs  # noqa: E402
 from htf.train import default_device, evaluate  # noqa: E402
 
 
@@ -33,14 +33,8 @@ def main():
     train_args = ckpt["args"]
     if train_args["core"] != "hrm":
         sys.exit("eval_segments.py only applies to HRM checkpoints")
-    core_kw = {}
-    if train_args.get("segments") is not None:
-        core_kw["n_segments"] = train_args["segments"]
-    if train_args.get("one_step_grad"):
-        core_kw["one_step_grad"] = True
-    if train_args.get("history"):
-        core_kw["history"] = True
-    model = build_model("hrm", core_kw=core_kw).to(args.device)
+    core_kw, encoder_kw = model_kwargs(train_args)
+    model = build_model("hrm", core_kw=core_kw, **encoder_kw).to(args.device)
     model.load_state_dict(ckpt["model"])
     m_train = model.core.n_segments
 
