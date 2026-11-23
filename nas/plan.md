@@ -1,6 +1,6 @@
 # Architecture search: plan
 
-Status (2026-11-23): **plan only. No search code exists yet, and nothing has been trained for it.** The root [plan.md](../plan.md) tracks the repo's status, and [findings.md](../findings.md) has the results this plan builds on.
+Status (2026-11-23): **code written and tested (`tests/test_nas.py`); no search has been run yet.** Next step: §7. The root [plan.md](../plan.md) tracks the repo's status, and [findings.md](../findings.md) has the results this plan builds on.
 
 ## Why a search, and the caution
 With 3 seeds, B3, the LSTM core and HRM tie on players (1.85–1.87 ± 0.02 m ADE@4s), and train ≈ val. The only consistent gain so far is HRM + history on the ball (7.63 vs 7.90 m), and the matching B3 + history control showed no gain at 18 epochs. We now want to search over the shared architecture and over HRM's module sizes, not only test changes one at a time.
@@ -77,30 +77,39 @@ Regularized ("aging") evolution (Real et al., 2019). It's simple, tolerates nois
 - **Checkpoints:** each candidate has its own directory with `last.pt` (model, optimizer, scheduler, RNG states, epoch, best f), written every epoch and replaced atomically (write to a temp file, then rename). On resume, unfinished candidates continue before any new ones start, so an interruption costs at most one epoch.
 - **Determinism:** each child's training seed = hash(genome) ⊕ search seed. A restarted child repeats the same run.
 - **Portability:** `--root` sets where the ledger and checkpoints live (a Google Drive folder on Colab). Device auto-detection: cuda → mps → cpu. On macOS, a wrapper runs the search under `caffeinate`. `--budget-hours` stops cleanly after the current epoch.
-- **Colab:** `nas/colab.ipynb` mounts Drive, clones this repo and data-pipeline, sets `HTF_DATA_ROOT` to the `.npz` folder on Drive, and runs `python -m nas.search --stage A --root /content/drive/... --resume`. **Before uploading the tracking data to Drive, check the DFL/Metrica licence terms.**
+- **Colab:** `nas/colab.ipynb` mounts Drive (for the ledger and checkpoints), clones this repo and data-pipeline side by side, and runs `python3 -m nas.search ... --root /content/drive/...`. The processed `.npz` files are already tracked in data-pipeline, so no data goes to Drive. If the repos are private, the clone needs a GitHub token: paste it into the cell when you run it, and never save it in the notebook.
+- **Resuming is the same command.** There is no `--resume` flag: if `<root>/ledger.jsonl` exists, the search continues from it. The settings must match the ledger, except `--children` (raise it to extend a search), `--budget-hours` and `--device`.
 
-## 6. Code to write (later, not yet)
+## 6. Code (written 2026-11-23)
 ```
 nas/
-  plan.md        this file
-  space.py       Genome dataclass; sample, mutate, hash; genome -> (encoder_kw, core_kw, decoder_kw, train_kw)
-  evaluate.py    train one genome to a given epoch with checkpoint/resume; per-epoch metrics
-  search.py      aging evolution + rungs; ledger; --stage {A,B,lstm} --root --resume --budget-hours
-  analyze.py     fidelity rank correlation; leaderboards; fitness vs parameters (Pareto front)
-  colab.ipynb    Drive + clone + resume
-  runs/          gitignored (covered by `runs/` in .gitignore)
+  plan.md            this file
+  resized_hrm.py     ResizedHRMCore: HRMCore + d_H, blocks/heads/SwiGLU expansion per module
+  resized_modules.py ResizedLSTMCore (hidden width) and DeepDecoder (depth)
+  space.py           knobs per stage, DEFAULT (= today's model), sample/stratified/mutate/hash, build(genome, core)
+  evaluate.py        train_trial: one (genome, core) to an epoch, checkpoint every epoch, exact resume; fitness f
+  ledger.py          append-only ledger.jsonl and the state rebuilt from it
+  search.py          aging evolution + rungs: python3 -m nas.search --stage {A,B,lstm} --rungs E1,E2 [--dry-run]
+  analyze.py         python3 -m nas.analyze {fidelity | leaderboard --root R | best --root R}
+  run.sh             the search under caffeinate (macOS)
+  colab.ipynb        Drive + clone + resume
+  runs/              gitignored (covered by `runs/` in .gitignore)
+tests/test_nas.py    resized modules = originals at defaults; non-default genomes (shape, equivariance,
+                     masking); space; scheduler + crash/resume with a fake trainer; exact trial resume
 ```
-Changes outside `nas/`:
-- `htf/train.py`: move the epoch loop out of `main()` into a function, with optional checkpoint/resume. The CLI and the search then train identically.
-- `htf/models/__init__.py`: `build_model(..., decoder_kw=...)`; extend `model_kwargs` for the new flags.
-- `htf/models/decoder.py`: a depth option.
-- `htf/models/cores.py`: HRM d_H, block counts, heads and expansion per module; LSTM hidden width. All default to today's values. **HRM is Inayah's code: agree on these changes with her first.**
-- `tests/test_models.py`: a few non-default genomes in `VARIANTS` (shape, agent-order equivariance, masking), plus a test that the default genome loads an existing checkpoint.
+**Nothing under `htf/` changed.** The search uses its own copies of the HRM core, LSTM core and decoder, which match the originals exactly at default settings (checked in the tests, including a checkpoint conversion with `ResizedHRMCore.from_hrm_state_dict`), so PR #4 and Inayah's HRM code are untouched. If the search finds a better size, fold the winning knobs into `htf/models/` and re-run the 3-seed comparison there.
+
+Implementation details that differ from §3–§5:
+- The learning rate is searched on a grid (1e-4, 2e-4, 3e-4, 5e-4, 1e-3), so that step mutations and genome hashes work.
+- Epochs are selected by f rather than by player ADE. Patience applies only at the last rung. The cosine schedule always spans 60 epochs, so a promoted trial continues exactly as if it had run straight through.
+- Stage A's regression penalty compares each core with the *anchor* (child 0 = the base genome, always promoted) at the same rung, not with the full-schedule references. Comparing a short run with a converged reference would penalise every candidate.
+- Stage lstm has only 9 genomes, and 8 fit the parameter cap. The search covers all 8 and then stops, which is a stronger search than HRM's.
+- On resume, each epoch is reseeded from (trial seed, epoch). Resumed trials match uninterrupted ones exactly on CPU; on MPS or CUDA, kernels may differ slightly.
 
 ## 7. Order of work
 1. Merge PR #4 and let Inayah's queue (`scripts/queue.sh`) finish. Its runs give the fidelity data, and may already settle temporal read and context.
 2. `analyze.py`, fidelity check: fix E1 and E2, or shrink the space if short runs don't rank reliably.
-3. Model knobs + tests (CPU and MPS). Then `space.py`, `evaluate.py`, `search.py`. Dry run: 2 children × 1 epoch on CPU and MPS, killed mid-epoch and resumed, checking the ledger and metrics match an uninterrupted run.
+3. ~~Model knobs + tests, `space.py`, `evaluate.py`, `search.py`~~ (done 2026-11-23). Before the first real stage, run a 2-minute smoke search on the target machine (Inayah's Mac or Colab): `python3 -m nas.search --stage A --rungs 1,2 --full-epochs 3 --children 3 --population 3 --max-steps 5 --limit-val 512 --root nas/runs/smoke`. Kill it once and re-run it, then delete `nas/runs/smoke`.
 4. Stage A (one night) → Stage B and the LSTM control (one night each, or in parallel on two machines) → confirmation seeds.
 5. Write findings.md and the report: the final architecture was searched, with these budgets; the baselines got the same search; and the resized B4.
 
