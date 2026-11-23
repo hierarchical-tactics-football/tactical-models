@@ -48,6 +48,9 @@ All off by default; existing runs and checkpoints are unchanged.
 
 Queue order: B3 + history, seeds 0–2 → temporal read (b3, lstm, hrm) → context (b3, lstm) → cosine (b3, hrm) → HRM N_c = 3 and N_c = 1, all seed 0 and full schedule. About 5 h on Inayah's Mac. A variant that beats its `*_full` reference by more than the gate (players 0.04 m, ball 0.2 m) gets seeds 1–2.
 
+## Neural architecture search (planned, branch `rayyan/nas`)
+Aging evolution with successive-halving rungs over the shared encoder/decoder/training settings (Stage A, all cores) and HRM's high/low module sizes (Stage B, plus an equal-budget LSTM search). Resumable, so it runs on Inayah's Mac or Colab. Plan only, no code yet: see [nas/plan.md](nas/plan.md). Starts after the PR #4 queue, whose runs set the rung lengths.
+
 ## Out of scope for now
 These belong to later weeks or other repos. Don't start them here yet: carry-over training, B4 (compute-matched stack), ablations A1–A5, the Metrica cross-dataset test, and error analysis and figures (`../research-evaluation`).
 
@@ -62,6 +65,7 @@ These belong to later weeks or other repos. Don't start them here yet: carry-ove
 AdamW, lr 3e-4, batch 64, ≤ 60 epochs with early stopping on `val`, d = 128, y-reflection augmentation on train (`augment=True`), 3 seeds for reported numbers.
 
 ## Changelog
+- **2026-11-23**: `nas/plan.md`: architecture search plan (no code yet).
 - **2026-11-22**: encoder options `temporal_read`, `context` (`--temporal-read`, `--context`); `--lr-schedule cosine`; HRM `--cycles`/`--t-steps`; `model_kwargs` shared by train.py and eval_segments.py; `scripts/queue.sh` with the next 12 runs.
 - **2026-11-22**: `IdentityCore(history=True)` / `SlotHistory` (`--core b3 --history`), the control for HRM's history read; added to the tests. Seed 0, 18 epochs: no gain over B3 (ball 8.15 vs 8.14 m).
 - **2026-11-15**: Analysis of B3 vs LSTM moved to the new `findings.md` (why per-agent depth can't help, under-training, fixed-epoch comparison rule). Contract: cores may read any non-target batch field and may return one z per segment; `Forecaster.forward_all` and `training_loss` added, used by `htf/train.py` and `scripts/overfit_batch.py`. `HRMCore` added and registered as `hrm`.
