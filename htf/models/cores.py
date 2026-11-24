@@ -30,15 +30,63 @@ class Core(nn.Module):
         raise NotImplementedError
 
 
-class IdentityCore(Core):
-    """No reasoning core: the decoder reads the encoder output directly (baseline B3)."""
+class SlotHistory(nn.Module):
+    """Per-agent read of its slot's raw 4 s history (the control for HRM's `history=True`).
 
-    def __init__(self, d: int = 128):
+    Same slot summaries as `HRMCore._slot_history`: each observed frame gives one vector per
+    `agent_type` slot (in-possession team, out-of-possession team, ball), the masked mean over
+    that slot's tracked agents of MLP(x_obs[:, t]) + a frame embedding. Each agent then attends
+    over its own slot's 20 frames with a query from its x̃. The ball is alone in its slot, so it
+    reads its own path, as HRM's ball/context slot does. Mean pooling keeps agent-order
+    equivariance, and untracked agents never enter the mean.
+    """
+
+    def __init__(self, d: int = 128, n_features: int = 9, t_obs: int = 20):
         super().__init__()
-        self.d_out = d
+        self.d = d
+        self.hist_in = nn.Sequential(nn.Linear(n_features, d, bias=False), nn.SiLU(),
+                                     nn.Linear(d, d, bias=False))
+        self.hist_time = nn.Parameter(torch.randn(t_obs, d) * 0.02)
+        self.hist_query = nn.Linear(d, d, bias=False)
+        self.hist_key = nn.Linear(d, d, bias=False)
+        self.hist_value = nn.Linear(d, d, bias=False)
 
     def forward(self, x_tilde: torch.Tensor, batch: dict) -> torch.Tensor:
-        return x_tilde
+        """x_tilde (B,N,d) -> read (B,N,d)."""
+        slot = nn.functional.one_hot(batch["agent_type"], 3).to(x_tilde.dtype)           # (B,N,3)
+        x, m = batch["x_obs"], batch["mask_obs"].to(x_tilde.dtype)                        # (B,T,N,F), (B,T,N)
+        h = self.hist_in(x) + self.hist_time[: x.shape[1], None, :]                      # (B,T,N,d)
+        w = m.unsqueeze(-1) * slot.unsqueeze(1)                                          # (B,T,N,3)
+        count = w.sum(2)                                                                 # (B,T,3)
+        hist = torch.matmul(w.transpose(2, 3), h) / count.clamp(min=1).unsqueeze(-1)   # (B,T,3,d)
+        hist = hist.transpose(1, 2).contiguous()                                         # (B,3,T,d)
+        valid = (count > 0).transpose(1, 2)                                              # (B,3,T)
+        keys = torch.matmul(slot, self.hist_key(hist).flatten(2)).unflatten(2, hist.shape[2:])    # (B,N,T,d)
+        values = torch.matmul(slot, self.hist_value(hist).flatten(2)).unflatten(2, hist.shape[2:])
+        agent_valid = torch.matmul(slot, valid.to(x_tilde.dtype)) > 0                    # (B,N,T)
+        q = self.hist_query(x_tilde).unsqueeze(2)                                        # (B,N,1,d)
+        scores = (q * keys).sum(-1) / self.d ** 0.5                                      # (B,N,T)
+        attn = torch.softmax(scores.masked_fill(~agent_valid, -1e9), dim=-1) * agent_valid.to(scores.dtype)
+        return torch.matmul(attn.unsqueeze(2), values).squeeze(2)                        # (B,N,d)
+
+
+class IdentityCore(Core):
+    """No reasoning core: the decoder reads the encoder output directly (baseline B3).
+
+    `history=True` (control for HRM's history option, not in the proposal): z = x̃ + a read of
+    the agent's slot history (`SlotHistory`), zeroed for agents never tracked.
+    """
+
+    def __init__(self, d: int = 128, history: bool = False):
+        super().__init__()
+        self.d_out = d
+        self.history = SlotHistory(d) if history else None
+
+    def forward(self, x_tilde: torch.Tensor, batch: dict) -> torch.Tensor:
+        if self.history is None:
+            return x_tilde
+        seen = batch["mask_obs"].any(dim=1).unsqueeze(-1).to(x_tilde.dtype)
+        return (x_tilde + self.history(x_tilde, batch)) * seen
 
 
 class LSTMCell(nn.Module):

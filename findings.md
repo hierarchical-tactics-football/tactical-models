@@ -135,3 +135,19 @@ Per seed, ball ADE@4s: B3 7.91 / 7.87 / 7.92, HRM 7.86 / 7.65 / 7.92, HRM + hist
 **2. Players: unchanged.** 1.86 m, same as HRM and B3. The history only feeds the high-level slots, and players' own forecasts don't benefit.
 **3. Why the ball:** the ball is the only agent whose high-level slot is its own history (slot 2 = ball + context). Seeing its own 4 s path in detail helps predict the next pass or carry, which the encoder's final GRU state apparently compresses away.
 **4. Not yet attributable to the hierarchy.** HRM + history gets information no other model gets. The control is B3 (or the LSTM) with the same history read; if it gains as much, the gain is the information, not HRM. Until then, report it as "extra history helps the ball", not "HRM helps".
+
+## 2026-11-22: B3 + history control (seed 0, 18 epochs, not converged)
+
+`python3 htf/train.py --core b3 --history --seed 0 --max-minutes 28`, `runs/b3hist_s0`, on Rayyan's Mac (about 90 s per epoch; it stopped on the time cap after 18 epochs, with val still improving). `IdentityCore(history=True)` uses the same slot summaries as HRM's `--history` (masked mean over the slot's tracked agents of MLP(`x_obs[:, t]`) + frame embedding), and each agent attends over its own slot's 20 frames with a query from its x̃: z = x̃ + read. The ball is alone in its slot, so it reads its own path, the same information HRM's ball/context slot gets. 409k parameters (B3 340k). Compared at the same epoch with `runs/b3_s0_long` (same Mac, 19 epochs), selected by player ADE@4s within the first 18 epochs:
+
+| | B3 (`b3_s0_long`) | B3 + history |
+|---|---:|---:|
+| best epoch (≤ 18) | 18 | 18 |
+| player ADE@4s | 1.90 | 1.92 |
+| player ADE@4s, transition | 2.12 | 2.14 |
+| ball ADE@4s | 8.14 | 8.15 |
+| ball FDE@4s | 15.87 | 15.89 |
+
+**1. At 18 epochs the history read does nothing for B3.** Ball ADE@4s is 8.15 against 8.14 m and players are tied, far inside noise. For reference, plain HRM (no history) was already at 7.89 m on the ball by epoch 16 (2026-11-21).
+**2. Provisional reading: the HRM + history ball gain is not just the extra information.** The same history read, attached to agents directly, doesn't help at this epoch count. It seems to need HRM's slot state (z_H plus context) to be useful. This is one seed on an unconverged run, so it doesn't settle anything yet.
+**3. To settle it:** the full schedule (`--epochs 60 --patience 8`) for seeds 0–2, compared with B3's 7.90 ± 0.03 and HRM + history's 7.63 ± 0.06 m. Each run needs about 40–50 epochs, which is over an hour on this Mac or about 20 min on Inayah's.

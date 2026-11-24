@@ -24,13 +24,18 @@ def _batch(n=8):
     return next(iter(make_loader(SoccerWindows(split="val"), batch_size=n, shuffle=True)))
 
 
-VARIANTS = {**{c: (c, {}) for c in CORES}, "hrm+history": ("hrm", {"history": True})}
+VARIANTS = {**{c: (c, {}, {}) for c in CORES}, "hrm+history": ("hrm", {"history": True}, {}),
+            "b3+history": ("b3", {"history": True}, {}),
+            "b3+temporal": ("b3", {}, {"temporal_read": True}),
+            "hrm+temporal": ("hrm", {}, {"temporal_read": True}),
+            "b3+context": ("b3", {}, {"context": True}),
+            "lstm+context": ("lstm", {}, {"context": True})}   # name -> (core, core_kw, encoder_kw)
 
 
 def _model(core="b3"):
     torch.manual_seed(0)
-    name, kw = VARIANTS[core]
-    return build_model(name, core_kw=kw).eval()
+    name, kw, enc_kw = VARIANTS[core]
+    return build_model(name, core_kw=kw, **enc_kw).eval()
 
 
 def test_shapes():

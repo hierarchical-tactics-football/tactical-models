@@ -3,6 +3,13 @@
     enc = GraphEncoder()             # d = 128
     x_tilde = enc(batch)             # (B, 23, 128), zero for agents never tracked
 
+Options (off by default; both keep the output shape, so they work with every core):
+- `temporal_read=True`: x̃ = final GRU state + an attention read over the agent's own per-step
+  GRU states (query from the final state, masked to steps where the agent was tracked). Tests
+  the "single-vector bottleneck" in findings.md.
+- `context=True`: x̃ += MLP(context, last_event, last_event_by) for every tracked agent, so
+  cores other than HRM can see match context too (a control for HRM's context input).
+
 Per observed step the agents form a fully connected graph. Node features are `x_obs[:, t]` plus
 learned embeddings of `agent_type` and `role`; edge features come from the loader's
 `edge_features` ([dx, dy, distance, same team]), scaled from metres to roughly unit range. There
@@ -14,7 +21,7 @@ from __future__ import annotations
 import torch
 from torch import nn
 
-from htf.data import EVENT_TYPES, NODE_FEATURES, ROLES, edge_features  # noqa: F401
+from htf.data import EVENT_TYPES, NODE_FEATURES, ROLES, T_OBS, edge_features  # noqa: F401
 
 N_AGENT_TYPES = 3                      # in possession, out of possession, ball
 EDGE_SCALE = (52.5, 34.0, 52.5, 1.0)   # dx, dy, distance in metres; same-team flag
@@ -76,9 +83,20 @@ class GRUCell(nn.Module):
 
 class GraphEncoder(nn.Module):
     def __init__(self, d: int = 128, n_layers: int = 2, d_pair: int = 64, d_emb: int = 8, dropout: float = 0.0,
-                 n_node_features: int = len(NODE_FEATURES), n_roles: int = len(ROLES)):
+                 n_node_features: int = len(NODE_FEATURES), n_roles: int = len(ROLES),
+                 temporal_read: bool = False, context: bool = False, d_ctx_emb: int = 16):
         super().__init__()
         self.d = d
+        self.temporal_read, self.context = temporal_read, context
+        if temporal_read:
+            self.read_query = nn.Linear(d, d, bias=False)
+            self.read_key = nn.Linear(d, d, bias=False)
+            self.read_value = nn.Linear(d, d, bias=False)
+            self.read_time = nn.Parameter(torch.randn(T_OBS, d) * 0.02)
+        if context:
+            self.event_emb = nn.Embedding(len(EVENT_TYPES), d_ctx_emb)
+            self.event_by_emb = nn.Embedding(3, d_ctx_emb)
+            self.context_mlp = nn.Sequential(nn.Linear(3 + 2 * d_ctx_emb, d), nn.SiLU(), nn.Linear(d, d))
         self.type_emb = nn.Embedding(N_AGENT_TYPES, d_emb)
         self.role_emb = nn.Embedding(n_roles, d_emb)
         self.node_in = nn.Sequential(nn.Linear(n_node_features + 2 * d_emb, d), nn.GELU(), nn.Linear(d, d))
@@ -104,7 +122,26 @@ class GraphEncoder(nn.Module):
 
         # GRU shared across agents. A step where the agent is not tracked leaves its state unchanged.
         state = h.new_zeros(B * N, self.d)
+        states = []
         for t in range(T):
             new = self.gru(h[:, t].reshape(B * N, self.d), state)
             state = torch.where(mask[:, t].reshape(B * N, 1), new, state)
-        return state.view(B, N, self.d)
+            states.append(state)
+        x_tilde = state.view(B, N, self.d)
+        seen = mask.any(dim=1).unsqueeze(-1).to(x_tilde.dtype)                          # (B,N,1)
+
+        if self.temporal_read:
+            seq = torch.stack(states, dim=1) + self.read_time[:T]                        # (B*N,T,d)
+            valid = mask.permute(0, 2, 1).reshape(B * N, T)                              # (B*N,T)
+            q = self.read_query(state).unsqueeze(1)                                      # (B*N,1,d)
+            scores = (q * self.read_key(seq)).sum(-1) / self.d ** 0.5                    # (B*N,T)
+            attn = torch.softmax(scores.masked_fill(~valid, -1e9), dim=-1) * valid.to(scores.dtype)
+            read = torch.matmul(attn.unsqueeze(1), self.read_value(seq)).squeeze(1)      # (B*N,d)
+            x_tilde = x_tilde + read.view(B, N, self.d)
+
+        if self.context:
+            c = self.context_mlp(torch.cat([batch["context"], self.event_emb(batch["last_event"]),
+                                            self.event_by_emb(batch["last_event_by"])], dim=-1))
+            x_tilde = x_tilde + c.unsqueeze(1)
+
+        return x_tilde * seen                                                            # never tracked -> 0
