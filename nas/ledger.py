@@ -22,8 +22,7 @@ from pathlib import Path
 
 class Ledger:
     def __init__(self, root: Path):
-        self.path = Path(root) / "ledger.jsonl"
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path = Path(root) / "ledger.jsonl"      # the folder is created on the first write
 
     def events(self) -> list[dict]:
         if not self.path.exists():
@@ -41,6 +40,7 @@ class Ledger:
 
     def append(self, event: dict) -> dict:
         event = {**event, "t": time.time()}
+        self.path.parent.mkdir(parents=True, exist_ok=True)
         with open(self.path, "a") as fh:
             fh.write(json.dumps(event) + "\n")
             fh.flush()

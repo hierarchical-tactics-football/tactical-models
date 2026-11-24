@@ -1,11 +1,56 @@
 # Architecture search: plan
 
-Status (2026-11-23): **code written and tested (`tests/test_nas.py`); no search has been run yet.** Next step: §7. The root [plan.md](../plan.md) tracks the repo's status, and [findings.md](../findings.md) has the results this plan builds on.
+Status (2026-11-24): **code written and smoke-tested; no real search has been run yet.** To run it, follow the runbook in §0. The root [plan.md](../plan.md) tracks the repo's status, and [findings.md](../findings.md) has the results this plan builds on.
 
 ## Why a search, and the caution
 With 3 seeds, B3, the LSTM core and HRM tie on players (1.85–1.87 ± 0.02 m ADE@4s), and train ≈ val. The only consistent gain so far is HRM + history on the ball (7.63 vs 7.90 m), and the matching B3 + history control showed no gain at 18 epochs. We now want to search over the shared architecture and over HRM's module sizes, not only test changes one at a time.
 
 **Caution:** the effects we're looking for are close to seed noise (±0.02 m on players, ±0.1–0.3 m on the ball), and short runs have misled us before (at 16 epochs, HRM's "ball gain" was only faster convergence). The design below is built around that. It sets rung lengths from data, compares only within a rung, and confirms on fresh seeds before anything counts.
+
+## 0. Runbook: how to configure and run the search
+Assumes PR #4's queue (`scripts/queue.sh`) has finished and its `runs/*_full` folders are on the machine that will run the search. Run everything from the repo root. Each command can be re-run to resume.
+
+**1. Set up** (`pip install -r requirements.txt`; the repo cloned next to `data-pipeline`). Check: `python3 tests/test_models.py && python3 tests/test_nas.py`.
+
+**2. Choose the short-run lengths (E1, E2) from data:**
+```
+python3 -m nas.analyze fidelity --glob "runs/*_full/history.json"
+```
+It prints the rank correlation between "best f after k epochs" and "best f at the end", and suggests `--rungs E1,E2` (the smallest k with rho ≥ 0.7 and ≥ 0.85). If it says no k qualifies, don't run the search as planned: shrink the space (drop knobs in `nas/space.py`) or increase the rungs. With under 5 finished runs it refuses to answer.
+
+**3. Smoke test on the machine that will run it (about 3 min; delete afterwards):**
+```
+python3 -m nas.search --stage A --rungs 1,2 --full-epochs 3 --children 4 --population 3 --max-steps 4 --limit-train 512 --limit-val 256 --root nas/runs/smoke
+rm -rf nas/runs/smoke
+```
+To test resuming, press Ctrl-C part-way and re-run the same command first.
+
+**4. See what a stage would start with, without training:** add `--dry-run` to any stage command. It prints the initial population with parameter counts.
+
+**5. Stage A: the shared encoder, decoder and training settings, scored on all cores:**
+```
+bash nas/run.sh --stage A --rungs E1,E2 --budget-hours 10
+python3 -m nas.analyze leaderboard --root nas/runs/A
+python3 -m nas.analyze best --root nas/runs/A          # writes nas/runs/A/best.json
+```
+Stage A trains B3 and HRM for every child (the LSTM only at the last rung). Rough time with E1,E2 = 15,30 at about 30 s/epoch on Inayah's Mac: **about 15 h**. `--budget-hours` stops cleanly after the current epoch; run the same command next night. To cut the cost, lower `--children` (default 40; it can be raised on resume).
+Check `best` says "rung 3". If only rung 1 or 2 has finished, the winner is provisional.
+
+**6. Stage B: HRM's module sizes, and the equal-budget LSTM search, both on top of the Stage A winner:**
+```
+bash nas/run.sh --stage B    --rungs E1,E2 --base nas/runs/A/best.json --budget-hours 10     # about 8 h
+bash nas/run.sh --stage lstm --rungs E1,E2 --base nas/runs/A/best.json                       # about 2 h, 8 genomes then stops
+python3 -m nas.analyze best --root nas/runs/B
+python3 -m nas.analyze best --root nas/runs/lstm
+```
+
+**7. Confirm on fresh seeds** (not written yet; planned `nas/confirm.py`): re-train the top 2 genomes per stage for the 3 cores with seeds 10, 11, 12 on the full schedule, and compare against the 3-seed references in findings.md. The gate is players ≥ 0.04 m or ball ≥ 0.2 m, with no regression on the other.
+
+**8. Report:** record leaderboards and the confirmation in findings.md. If a size wins, agree with Inayah on folding the `ResizedHRMCore` knobs into `htf/models/cores.py`, then re-run the 3-seed comparison there.
+
+**On Colab:** open `nas/colab.ipynb`, set STAGE, RUNGS, BASE and BUDGET_HOURS in the first cell, and run all cells. The ledger and checkpoints live on Drive (`/content/drive/MyDrive/htf-nas/<stage>`), so after a disconnect, re-running the notebook resumes. Keep `BUDGET_HOURS` below the session limit. Use the same STAGE/RUNGS/BASE every time, since the search refuses to resume if its settings changed (except `--children`, `--budget-hours` and `--device`).
+
+**Settings that must not change between resumes:** stage, rungs, population, tournament, promote fraction, seed, parameter cap, base genome. A mismatch stops with a message naming the setting; start a new `--root` to change it.
 
 ## 1. Goal and success criteria
 - **Primary target:** one *shared* setting (encoder, decoder, training) that improves B3, the LSTM core and HRM over their own 3-seed references.

@@ -90,6 +90,7 @@ class Search:
     # ---------------------------------------------------------------- bookkeeping
     def log(self, msg: str):
         print(msg, flush=True)
+        self.root.mkdir(parents=True, exist_ok=True)
         with open(self.log_path, "a") as fh:
             fh.write(msg + "\n")
 
