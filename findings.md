@@ -151,3 +151,12 @@ Per seed, ball ADE@4s: B3 7.91 / 7.87 / 7.92, HRM 7.86 / 7.65 / 7.92, HRM + hist
 **1. At 18 epochs the history read does nothing for B3.** Ball ADE@4s is 8.15 against 8.14 m and players are tied, far inside noise. For reference, plain HRM (no history) was already at 7.89 m on the ball by epoch 16 (2026-11-21).
 **2. Provisional reading: the HRM + history ball gain is not just the extra information.** The same history read, attached to agents directly, doesn't help at this epoch count. It seems to need HRM's slot state (z_H plus context) to be useful. This is one seed on an unconverged run, so it doesn't settle anything yet.
 **3. To settle it:** the full schedule (`--epochs 60 --patience 8`) for seeds 0–2, compared with B3's 7.90 ± 0.03 and HRM + history's 7.63 ± 0.06 m. Each run needs about 40–50 epochs, which is over an hour on this Mac or about 20 min on Inayah's.
+
+## 2026-11-29: data checks behind the candidate architectures
+
+Read-only checks on 2,500 random `train` windows (errors are ADE@4s in metres); no training. Models: `candidate_architectures/plan.md`.
+
+**1. The ball stays near players.** In the forecast window, its median distance to the nearest player is 1.24 m; it is within 2 m in 64% of steps and within 4 m in 83%.
+**2. Damped velocity is a much better physics reference than constant velocity.** Players 3.13 → 2.90 m (decay time 4 s), ball 13.77 → 10.10 m (1–1.5 s). B2 stays as the proposal defines it.
+**3. Small leak in the velocity features.** Velocities are central differences at 25 Hz (data-pipeline README, note 9), so the last observed velocity uses the position 40 ms after the last observed step, inside the forecast window. On players it is closer to the next 0.2 s of motion than to the previous 0.2 s (RMS 0.59 vs 0.72 m/s). Every learned model reads it and B2 does not, so comparisons between learned models are fair, but their margin over B2 is slightly flattering, mostly at short horizons. The size of the effect on ADE is not measured. Fix for a data-pipeline session: use the backward difference at the last observed step; that would mean retraining everything, so the team should decide, or state it in the report.
+**4. Correction to an earlier reading.** Train ≈ val shows there's no overfitting. It does not show that capacity isn't the limit: underfitting and irreducible noise look the same.

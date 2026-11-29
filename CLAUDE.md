@@ -61,6 +61,8 @@ pip install -r requirements.txt
 python -c "from htf.data import SoccerWindows; print(len(SoccerWindows(split='train')))"   # 12427
 python3 tests/test_models.py        # shapes, agent-order equivariance, masking (run after any model change)
 python3 tests/test_nas.py           # architecture search: resized modules match originals, scheduler, resume
+python3 tests/test_candidate_architectures.py   # every candidate model and core (about 4 min)
+python3 -m candidate_architectures.train --list # candidate models; train one with --model NAME
 python3 scripts/check_b2.py         # metrics reproduce the constant-velocity reference
 python3 scripts/overfit_batch.py    # --core b3: a model must overfit one batch
 ```
