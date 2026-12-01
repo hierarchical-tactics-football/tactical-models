@@ -68,6 +68,7 @@ These belong to later weeks or other repos. Don't start them here yet: carry-ove
 AdamW, lr 3e-4, batch 64, ≤ 60 epochs with early stopping on `val`, d = 128, y-reflection augmentation on train (`augment=True`), 3 seeds for reported numbers.
 
 ## Changelog
+- **2026-12-01**: candidate architectures can train on a Colab GPU from VS Code (`make_bundle`, `check_device`, `colab.ipynb`); `train.py` keeps a fallback checkpoint. Not run on a T4 yet. `nas/colab.ipynb` clones the repos, which are private, so it needs a GitHub token as written.
 - **2026-11-29**: `candidate_architectures/`: six new architectures, one training script, comparison tool, tests. Velocity-feature leak written up in findings.md (for data-pipeline).
 - **2026-11-23**: `nas/`: architecture search code (ResizedHRMCore, search space, resumable trial training, ledger, aging evolution with rungs, analysis, Colab notebook) and `tests/test_nas.py`. Not run yet.
 - **2026-11-23**: `nas/plan.md`: architecture search plan (no code yet).

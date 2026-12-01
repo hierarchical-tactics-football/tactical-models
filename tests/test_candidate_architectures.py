@@ -181,6 +181,38 @@ def test_resume_is_exact_and_settings_are_checked():
         raise AssertionError(bad)
 
 
+def test_truncated_checkpoint_and_device_change():
+    base = ["--model", "b3", "--device", "cpu", "--batch-size", "16", "--max-steps", "1",
+            "--limit-train", "32", "--limit-val", "16"]
+    lines = []
+    with tempfile.TemporaryDirectory() as root:
+        args = lambda n, *more: T.parse(base + ["--epochs", str(n), "--runs-root", root, *more])  # noqa: E731
+        T.train(args(2), log=lines.append)
+        out = Path(args(2).out)
+        assert out == Path(root) / "cand_b3_b3_s0"
+        want = torch.load(out / "last.pt")["model"]
+        blob = (out / "last.pt").read_bytes()
+        (out / "last.pt").write_bytes(blob[: len(blob) // 2])          # killed while writing epoch 2
+        T.train(args(2), log=lines.append)
+        assert any("unreadable" in x for x in lines) and any("after epoch 1" in x for x in lines)
+        got = torch.load(out / "last.pt")["model"]
+        assert all(torch.equal(want[k], got[k]) for k in want)
+        try:
+            T.train(args(3, "--device", "meta"), log=lines.append)
+        except (SystemExit, NotImplementedError, RuntimeError) as err:
+            assert isinstance(err, SystemExit) and "device" in str(err), err
+        else:
+            raise AssertionError("a resume on another device must be refused")
+        for name in ("last.pt", "prev.pt"):
+            (out / name).write_bytes(b"broken")
+        try:
+            T.train(args(3), log=lines.append)
+        except SystemExit:
+            pass
+        else:
+            raise AssertionError("must not silently restart when no checkpoint is readable")
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

@@ -57,6 +57,24 @@ Measured on MPS at batch 64, short bursts (5 steps). Earlier long runs here were
 | combo | 1183k | 0.42 | 1.4 | 2.4 GB |
 | combo, hrm core | 1633k | 0.66 | 2.1 | 4.8 GB |
 
+## Training on a Colab T4 from VS Code
+**Status (2026-12-01): everything below is tested except on the T4 itself.** CUDA counts as verified once notebook cell 3 passes there. Until then, the speed is unknown.
+
+1. `python3 -m candidate_architectures.make_bundle` writes `runs/colab_bundle.tar.gz` (25 MB): committed code plus the train and val matches. Both repos are private, so this replaces cloning with a token. `test` and `metrica` aren't in it.
+2. Open `candidate_architectures/colab.ipynb` → Select Kernel → Colab → New Colab Server → GPU → T4.
+3. In the VS Code explorer, right-click the bundle → *Upload to Colab*.
+4. Run cells 1–3. Cell 3 checks every model on the GPU and prints the speed-up over this Mac.
+5. **Go/no-go:** use the T4 if "vs M2" is about 1.5× or more for the models you'll train. Otherwise stay on MPS.
+6. Run cell 4. Keep VS Code open and the Mac awake (`caffeinate -dims`).
+7. Run cell 5, download `results.zip` from the Colab side bar, and `unzip results.zip -d runs/colab`.
+
+- After a disconnect: reconnect and run all the cells again. Runs live on Drive, so at most one epoch is lost. `drive.mount` gives that server access to the whole Drive; `USE_DRIVE = False` avoids it, but then a lost server loses its runs.
+- Free sessions last at most 12 h, end when idle, and GPU access isn't guaranteed. Google doesn't say what happens when VS Code closes, so assume the run stops. Use notebook cells only: the free tier forbids SSH and remote control.
+- CUDA and MPS differ slightly, so compare a candidate with a `b3` run **from the same device** (`b3` is first in the queue). A run can't be resumed on another type of device.
+- After changing code: commit, rebuild the bundle, and upload it again.
+
+Tested locally: the bundle unpacked in an empty folder (all 20 pairs pass `check_device` on MPS; on Python 3.12 / torch 2.15, all 20 pass on CPU); every notebook cell run over two simulated sessions on smoke settings with Drive mounting faked, resuming in the second from Drive alone; a truncated `last.pt` falls back to `prev.pt`; a device change is refused.
+
 ## Reading the results
 - Compare at a matched epoch (`compare`), never by time. A run marked `*` has fewer epochs than the row's E.
 - Gate: players ≥ 0.04 m or ball ≥ 0.2 m better than the control, with no regression on the other. Then run seeds 1–2, and the same change on the other two cores.

@@ -13,8 +13,8 @@ history.json format. `test` and `metrica` are never loaded. One difference: shuf
 augmentation are reseeded each epoch from (seed, epoch), so a resumed run repeats an uninterrupted
 one (exactly on CPU; MPS kernels can differ slightly).
 
-Output: runs/cand_<model>_<core>_s<seed>/ with last.pt (resume), best.pt, history.json and
-final_val.txt. Compare models with `python3 -m candidate_architectures.compare` at a matched
+Output: runs/cand_<model>_<core>_s<seed>/ with last.pt and prev.pt (resume), best.pt, history.json
+and final_val.txt. A run can't be resumed on another type of device. Compare models with `python3 -m candidate_architectures.compare` at a matched
 epoch, never by time. On a Mac, training keeps the machine awake (caffeinate).
 """
 
@@ -55,6 +55,35 @@ def save_atomic(obj, path: Path) -> None:
     os.replace(tmp, path)
 
 
+def save_last(obj, out: Path) -> None:
+    """Write last.pt, keeping the one before as prev.pt: a killed server can truncate a file on Drive."""
+    tmp, last = out / "last.tmp", out / "last.pt"
+    torch.save(obj, tmp)
+    if last.exists():
+        os.replace(last, out / "prev.pt")
+    os.replace(tmp, last)
+
+
+def load_last(out: Path, device, log=print):
+    """The newest readable checkpoint in `out`, or None if there is none. Unreadable ones are removed
+    only after an older one has loaded; if none loads, stop rather than silently restart."""
+    found = [p for p in (out / "last.pt", out / "prev.pt") if p.exists()]
+    broken = []
+    for path in found:
+        try:
+            ckpt = torch.load(path, map_location=device, weights_only=True)
+        except Exception as err:      # a truncated file raises different errors across torch versions
+            log(f"{path} is unreadable ({type(err).__name__})")
+            broken.append(path)
+            continue
+        for bad in broken:
+            bad.unlink()
+        return ckpt
+    if found:
+        raise SystemExit(f"no readable checkpoint in {out}; move the folder away to start again")
+    return None
+
+
 def seed_everything(seed: int) -> None:
     random.seed(seed)
     np.random.seed(seed % 2**32)
@@ -65,18 +94,21 @@ def train(args, log=print) -> dict:
     """Train or resume; returns {"history", "best", "status"}."""
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    last_path, best_path = out / "last.pt", out / "best.pt"
+    best_path = out / "best.pt"
 
     seed_everything(args.seed)
     model = build(args.model, args.core).to(args.device)
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     state = {"epoch": 0, "history": [], "best": float("inf"), "bad": 0}
-    if last_path.exists():
-        ckpt = torch.load(last_path, map_location=args.device)
+    ckpt = load_last(out, args.device, log)
+    if ckpt is not None:
         diff = [k for k in MATCHED if ckpt["args"][k] != getattr(args, k)]
+        old_device = torch.device(ckpt["args"].get("device", args.device)).type
+        if old_device != torch.device(args.device).type:
+            diff.append("device")       # never mix devices within one run
         if diff:
             raise SystemExit(f"{out} holds a run with other settings: " + ", ".join(
-                f"{k} {ckpt['args'][k]!r} (now {getattr(args, k)!r})" for k in diff) + ". Use another --out.")
+                f"{k} {ckpt['args'].get(k)!r} (now {getattr(args, k)!r})" for k in diff) + ". Use another --out.")
         model.load_state_dict(ckpt["model"])
         opt.load_state_dict(ckpt["opt"])
         state = ckpt["state"]
@@ -134,8 +166,7 @@ def train(args, log=print) -> dict:
         if improved:
             save_atomic({"model": model.state_dict(), "args": vars(args), "epoch": epoch, "val": score}, best_path)
             (out / "final_val.txt").write_text(f"epoch {epoch}\n" + format_table(val) + "\n")
-        save_atomic({"model": model.state_dict(), "opt": opt.state_dict(), "state": state,
-                     "args": vars(args)}, last_path)
+        save_last({"model": model.state_dict(), "opt": opt.state_dict(), "state": state, "args": vars(args)}, out)
         (out / "history.json").write_text(json.dumps(state["history"], indent=1))
         log(f"epoch {epoch:2d}  train {total / steps:5.2f} m  val player ADE@4s {score:5.2f}  "
             f"ball ADE@4s {val[('ball', 'all')][SELECT_KEY]:5.2f}  "
@@ -159,7 +190,8 @@ def parse(argv=None):
     ap.add_argument("--clip", type=float, default=1.0)
     ap.add_argument("--max-minutes", type=float, default=None, help="don't start an epoch that would pass this")
     ap.add_argument("--device", default=default_device())
-    ap.add_argument("--out", default=None, help="default: runs/cand_<model>_<core>_s<seed>")
+    ap.add_argument("--runs-root", default=str(ROOT / "runs"), help="folder for run folders (Drive on Colab)")
+    ap.add_argument("--out", default=None, help="default: <runs-root>/cand_<model>_<core>_s<seed>")
     ap.add_argument("--smoke", action="store_true", help="2 epochs x 3 steps on a small slice, in a temporary folder")
     ap.add_argument("--max-steps", type=int, default=None, help=argparse.SUPPRESS)      # tests
     ap.add_argument("--limit-train", type=int, default=None, help=argparse.SUPPRESS)
@@ -177,7 +209,7 @@ def parse(argv=None):
         args.epochs, args.max_steps, args.limit_train, args.limit_val = 2, 3, 256, 256
         args.max_minutes = None
     if args.out is None and not args.smoke:
-        args.out = str(ROOT / "runs" / f"cand_{args.model}_{args.core}_s{args.seed}")
+        args.out = str(Path(args.runs_root) / f"cand_{args.model}_{args.core}_s{args.seed}")
     return args
 
 
