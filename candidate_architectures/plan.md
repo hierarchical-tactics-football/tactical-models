@@ -1,6 +1,6 @@
 # Candidate architectures: plan and status
 
-Status (2026-11-29): **all models implemented and verified; none trained yet.** Hand-picked changes to the encoder, head or refinement, one hypothesis each, to train on Rayyan's Mac (M2, 8 GB) while the architecture search (`nas/`, PR #5) runs elsewhere. The search resizes and toggles what exists; these models change what it can't. This folder imports only `htf/`, never `nas/`, and edits neither.
+Status (2026-11-29): **all models implemented and verified; `kin` trained (seed 0), `pointer` trained (seed 0) (2026-12-01).** Hand-picked changes to the encoder, head or refinement, one hypothesis each, to train on Rayyan's Mac (M2, 8 GB) while the architecture search (`nas/`, PR #5) runs elsewhere. The search resizes and toggles what exists; these models change what it can't. This folder imports only `htf/`, never `nas/`, and edits neither.
 
 ## Why these
 Checks on 2,500 random train windows, and timings on this Mac (findings.md, 2026-11-29):
@@ -83,7 +83,8 @@ Tested locally: the bundle unpacked in an empty folder (all 20 pairs pass `check
 
 | run | epochs | player ADE@4s | ball ADE@4s | verdict |
 |---|---:|---:|---:|---|
-| (none yet) | | | | |
+| `cand_kin_b3_s0` (MPS) | 51 (best 43) | 1.825 | 7.80 | misses the gate against full-schedule B3 (−0.025 / −0.11); clears it narrowly at 19 epochs (−0.042 / −0.21). Faster convergence; end point not established |
+| `cand_pointer_b3_s0` (MPS) | 29 (best 21) | 1.894 | 7.83 | ball −0.22 at 19 epochs (passes); stopped early because selection uses player ADE, which `pointer` doesn't change, so its ball end point is unknown |
 
 ## Not included
 - A multi-mode ball head: it changes the reported metric.

@@ -160,3 +160,37 @@ Read-only checks on 2,500 random `train` windows (errors are ADE@4s in metres); 
 **2. Damped velocity is a much better physics reference than constant velocity.** Players 3.13 → 2.90 m (decay time 4 s), ball 13.77 → 10.10 m (1–1.5 s). B2 stays as the proposal defines it.
 **3. Small leak in the velocity features.** Velocities are central differences at 25 Hz (data-pipeline README, note 9), so the last observed velocity uses the position 40 ms after the last observed step, inside the forecast window. On players it is closer to the next 0.2 s of motion than to the previous 0.2 s (RMS 0.59 vs 0.72 m/s). Every learned model reads it and B2 does not, so comparisons between learned models are fair, but their margin over B2 is slightly flattering, mostly at short horizons. The size of the effect on ADE is not measured. Fix for a data-pipeline session: use the backward difference at the last observed step; that would mean retraining everything, so the team should decide, or state it in the report.
 **4. Correction to an earlier reading.** Train ≈ val shows there's no overfitting. It does not show that capacity isn't the limit: underfitting and irreducible noise look the same.
+
+## 2026-12-01: candidate `kin` (seed 0, full schedule)
+
+`python3 -m candidate_architectures.train --model kin`, `runs/cand_kin_b3_s0`, 341k parameters, MPS on Rayyan's Mac. B3 plus node features in metres (offset from own last position, per-step displacement) and a damped-velocity anchor. Early stopping at epoch 51, best epoch 43. Trained in two sessions (resumed after epoch 39). `val`, metres.
+
+| | B3, same Mac, best within 19 epochs | `kin`, best within 19 epochs | B3 full schedule (seed 0; 3 seeds) | `kin` full schedule (seed 0) |
+|---|---:|---:|---:|---:|
+| best epoch | 18 | 19 | 41 | 43 |
+| player ADE@4s | 1.902 | 1.860 | 1.85; 1.85 ± 0.02 | 1.825 |
+| player ADE@4s, transition / settled | 2.12 / 1.71 | 2.07 / 1.68 | 2.07 / 1.66 | 2.05 / 1.63 |
+| player FDE@1 / 2 / 4 s | 0.50 / 1.57 / 4.48 | 0.48 / 1.53 / 4.40 | 0.48 / 1.53 / 4.36 | 0.46 / 1.50 / 4.33 |
+| ball ADE@4s | 8.14 | 7.93 | 7.91; 7.90 ± 0.03 | 7.80 |
+| ball FDE@4s | 15.87 | 15.41 | 15.55; 15.52 ± 0.07 | 15.25 |
+
+**1. It learns faster.** At 19 epochs it is ahead by 0.042 m on players and 0.21 m on the ball, just past the gate (0.04 / 0.2 m).
+**2. At full schedule it misses the gate.** It is ahead by about 0.025 m on players and 0.11 m on the ball. The direction is the same on every row, but the player gap is about one seed std (0.02 m) and this is one seed. Report as "faster convergence; end-point gain not established". As with HRM at 16 epochs (2026-11-21), the early lead shrank.
+**3. The full-schedule B3 ran on another Mac**, with different shuffling, so that column is a reference and not a matched control. The 19-epoch columns are the same Mac.
+**4. Ball: not better than HRM + history** (7.63 ± 0.06 m over 3 seeds).
+**5. First sign of overfitting.** Training loss against `val` pooled the same way (22 players + ball): 2.09 / 2.12 m at epoch 19, 1.99 / 2.09 m at epoch 43, 1.96 / 2.09 m at epoch 51. Training loss kept falling while `val` stayed flat. This is one model; B3's 19-epoch run doesn't reach that point.
+
+## 2026-12-01: candidate `pointer` (seed 0, stopped early at epoch 29)
+
+`python3 -m candidate_architectures.train --model pointer`, `runs/cand_pointer_b3_s0`, 432k parameters, MPS on Rayyan's Mac. B3 with the ball's forecast replaced by a per-step soft choice among the players' forecasts and its own free forecast. Players' forecasts are B3's, unchanged. Early stopping at epoch 29, best epoch 21. `val`, metres.
+
+| | B3, same Mac | `kin` | `pointer` |
+|---|---:|---:|---:|
+| ball ADE@4s, best player epoch within 19 epochs | 8.14 | 7.93 | 7.92 |
+| ball ADE@4s, mean of epochs 15–19 | 8.15 | 8.03 | 7.93 |
+| player ADE@4s, best within 19 epochs | 1.902 | 1.860 | 1.903 |
+| at its own best epoch: player / ball ADE@4s / ball FDE@4s | – | 1.825 / 7.80 / 15.25 (epoch 43) | 1.894 / 7.83 / 15.41 (epoch 21) |
+
+**1. Ball: ahead early, like `kin`.** At 19 epochs it is 0.22 m ahead of B3 on the ball (past the 0.2 m gate), and steadier across epochs 15–19. At its best epoch, 7.83 m, it is ahead of full-schedule B3 (7.91 m) by less than the gate, and behind HRM + history (7.63 ± 0.06 m).
+**2. Players: same as B3, as designed** (1.903 vs 1.902 m at 19 epochs).
+**3. The stopping rule cut this run short.** Epochs are selected and stopped on *player* ADE, which `pointer` doesn't change. Its player error is B3's and plateaued, so the run stopped at epoch 29, while the ball was still improving (7.78 m at epoch 28, below the selected epoch's 7.83). The full-schedule B3 runs needed 30–48 epochs. So this is not `pointer`'s end point on the ball. Changing the rule only for this model after seeing the result would favour it. A fair fix applies the same rule to every model (for example, select on the pooled 23-agent error), and is a team decision.
