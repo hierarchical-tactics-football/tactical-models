@@ -194,3 +194,35 @@ Read-only checks on 2,500 random `train` windows (errors are ADE@4s in metres); 
 **1. Ball: ahead early, like `kin`.** At 19 epochs it is 0.22 m ahead of B3 on the ball (past the 0.2 m gate), and steadier across epochs 15–19. At its best epoch, 7.83 m, it is ahead of full-schedule B3 (7.91 m) by less than the gate, and behind HRM + history (7.63 ± 0.06 m).
 **2. Players: same as B3, as designed** (1.903 vs 1.902 m at 19 epochs).
 **3. The stopping rule cut this run short.** Epochs are selected and stopped on *player* ADE, which `pointer` doesn't change. Its player error is B3's and plateaued, so the run stopped at epoch 29, while the ball was still improving (7.78 m at epoch 28, below the selected epoch's 7.83). The full-schedule B3 runs needed 30–48 epochs. So this is not `pointer`'s end point on the ball. Changing the rule only for this model after seeing the result would favour it. A fair fix applies the same rule to every model (for example, select on the pooled 23-agent error), and is a team decision.
+
+## 2026-12-06: candidate `st` (seed 0, full schedule)
+
+`python3 -m candidate_architectures.train --model st`, `runs/cand_st_b3_s0`, 902k parameters (B3 340k), MPS on Rayyan's Mac. GAT + GRU replaced by 2 blocks of attention over time and over agents. Early stopping at epoch 40, best epoch 32. `val`, metres; training loss vs `val` pooled the same way (22 players + ball).
+
+| | B3, same Mac | `kin` | `st` |
+|---|---:|---:|---:|
+| player / ball ADE@4s, best within 19 epochs | 1.902 / 8.14 | 1.860 / 7.93 | 1.894 / 7.91 |
+| player / ball ADE@4s at its best epoch | – | 1.825 / 7.80 (epoch 43) | 1.861 / 7.94 (epoch 32) |
+| train / `val`, epoch 15 | 2.19 / 2.24 | 2.13 / 2.18 | 2.12 / 2.18 |
+| train / `val`, last epoch | 2.16 / 2.20 (epoch 19) | 1.96 / 2.09 (epoch 51) | 1.89 / 2.25 (epoch 40) |
+
+**1. No gain.** Players 1.861 m against full-schedule B3's 1.85 m; ball 7.94 against 7.91 m. Both are within seed noise.
+**2. It overfits.** After epoch 15, training loss fell from 2.12 to 1.89 m while `val` stayed at 2.18–2.25 m. The gap is 0.36 m at the end, against 0.13 m for `kin`.
+**3. What this answers.** The earlier question (2026-11-29) was whether the models are short of capacity or hitting irreducible noise. A model with 2.7× B3's parameters and direct access to every observed step fits the training matches better but not the validation match. So more capacity and the time-axis bottleneck aren't what limits these models on 5 training matches: the data is. One seed, one architecture, so this is evidence, not proof. It is consistent with every core tying, and with the gains so far coming from inductive bias (`kin`'s anchor) and from extra inputs (HRM + history), not from size.
+
+## 2026-12-06: candidate `refine` (seed 0, stopped at the 60-minute cap: 25 epochs, not converged)
+
+`python3 -m candidate_architectures.train --model refine`, `runs/cand_refine_hrm_s0`, 877k parameters, MPS on Rayyan's Mac, about 2.3 min per epoch. HRM + history whose segments read the previous segment's forecast and correct it. Not converged (last improvement at epoch 22); the same command resumes. `val`, metres.
+
+| | B3, same Mac | `refine` | HRM, 16 epochs (Inayah's Mac) | HRM + history, full (3 seeds) |
+|---|---:|---:|---:|---:|
+| player / ball ADE@4s, best within 19 epochs | 1.902 / 8.14 | 1.919 / 7.78 | 1.91 / 7.89 (16 epochs) | – |
+| player / ball ADE@4s, best within 25 epochs | – | 1.897 / 7.96 | – | 1.86 ± 0.01 / 7.63 ± 0.06 |
+
+**1. Ball: ahead of B3 and plain HRM early, like every candidate.** It hasn't yet reached HRM + history (7.63 m); its lowest ball error so far is 7.77 m. There is no matched per-epoch HRM + history run on this Mac, so whether the refinement adds anything beyond the history is open.
+**2. Players: no better than B3.**
+**3. Overfitting is starting:** training loss 2.02 m against `val` 2.18 m (pooled) at epoch 25, and the gap is growing.
+
+## 2026-12-06: candidate architectures so far
+
+The four trained candidates share one pattern: each gets to B3's level in fewer epochs, and the early lead shrinks by the end. None clears the gate against fully trained B3, and none beats HRM + history on the ball. `st` (most capacity) overfits most. The likely limit is the 5 training matches, not the architecture. The one consistent direction is `kin` (physics anchor, better on every metric by a margin within noise); it needs seeds 1–2 before it can be claimed.

@@ -85,6 +85,8 @@ Tested locally: the bundle unpacked in an empty folder (all 20 pairs pass `check
 |---|---:|---:|---:|---|
 | `cand_kin_b3_s0` (MPS) | 51 (best 43) | 1.825 | 7.80 | misses the gate against full-schedule B3 (−0.025 / −0.11); clears it narrowly at 19 epochs (−0.042 / −0.21). Faster convergence; end point not established |
 | `cand_pointer_b3_s0` (MPS) | 29 (best 21) | 1.894 | 7.83 | ball −0.22 at 19 epochs (passes); stopped early because selection uses player ADE, which `pointer` doesn't change, so its ball end point is unknown |
+| `cand_st_b3_s0` (MPS) | 40 (best 32) | 1.861 | 7.94 | no gain; overfits (train 1.89 vs val 2.25 m pooled at the end): capacity isn't the limit |
+| `cand_refine_hrm_s0` (MPS) | 25 (cap; best 22) | 1.897 | 7.96 | not converged; ball ahead of plain HRM early, not yet below HRM + history (7.63) |
 
 ## Not included
 - A multi-mode ball head: it changes the reported metric.
