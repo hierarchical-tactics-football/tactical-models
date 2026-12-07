@@ -62,6 +62,7 @@ These belong to later weeks or other repos. Don't start them here yet: carry-ove
 AdamW, lr 3e-4, batch 64, ≤ 60 epochs with early stopping on `val`, d = 128, y-reflection augmentation on train (`augment=True`), 3 seeds for reported numbers.
 
 ## Changelog
+- **2026-12-06:** Data version 2 support: `htf/data.py` loads a data-only folder (`HTF_DATA_ROOT=../data-pipeline/dataset-expansion/v2`, data-pipeline PR #1); `htf/train.py --train-matches` and `scripts/learning_curve.sh` (dataset-expansion Step 0, not run yet). See `../data-pipeline/dataset-expansion/handoff.md`.
 - **2026-11-22**: encoder options `temporal_read`, `context` (`--temporal-read`, `--context`); `--lr-schedule cosine`; HRM `--cycles`/`--t-steps`; `model_kwargs` shared by train.py and eval_segments.py; `scripts/queue.sh` with the next 12 runs.
 - **2026-11-22**: `IdentityCore(history=True)` / `SlotHistory` (`--core b3 --history`), the control for HRM's history read; added to the tests. Seed 0, 18 epochs: no gain over B3 (ball 8.15 vs 8.14 m).
 - **2026-11-15**: Analysis of B3 vs LSTM moved to the new `findings.md` (why per-agent depth can't help, under-training, fixed-epoch comparison rule). Contract: cores may read any non-target batch field and may return one z per segment; `Forecaster.forward_all` and `training_loss` added, used by `htf/train.py` and `scripts/overfit_batch.py`. `HRMCore` added and registered as `hrm`.

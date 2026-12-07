@@ -22,8 +22,11 @@ if not (DATA_ROOT / "meta.json").exists():
         f"No processed data at {DATA_ROOT}. Clone data-pipeline next to tactical-models, "
         "or set HTF_DATA_ROOT to the folder holding meta.json and the .npz files."
     )
-if str(DATA_ROOT) not in sys.path:
-    sys.path.insert(0, str(DATA_ROOT))
+# The loader code lives next to the v1 data. A data-only folder (e.g. dataset-expansion/v2)
+# uses that copy; a Colab bundle ships soccer_dataset.py next to its data.
+CODE_ROOT = DATA_ROOT if (DATA_ROOT / "soccer_dataset.py").exists() else _DEFAULT
+if str(CODE_ROOT) not in sys.path:
+    sys.path.insert(0, str(CODE_ROOT))
 
 import soccer_dataset as _sd  # noqa: E402
 

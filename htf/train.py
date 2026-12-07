@@ -90,6 +90,9 @@ def main():
                     help="cosine: 1 epoch linear warmup, then cosine to 0 over --epochs, stepped per batch")
     ap.add_argument("--history", action="store_true",
                     help="HRM: high-level slots read the raw 4 s history; B3: each agent reads its slot's history (control)")
+    ap.add_argument("--train-matches", nargs="+", default=None, metavar="KEY",
+                    help="train on these match keys only (e.g. dfl_J03WMX dfl_J03WOH) instead of the "
+                         "train split; val is unchanged. Norm stats still come from all 5 train matches")
     args = ap.parse_args()
     core_kw, encoder_kw = model_kwargs(vars(args))
     hrm_only = {"n_segments", "one_step_grad", "n_cycles", "t_steps"}
@@ -102,7 +105,13 @@ def main():
     out = Path(args.out or Path(__file__).resolve().parents[1] / "runs" / f"{args.core}_s{args.seed}")
     out.mkdir(parents=True, exist_ok=True)
 
-    train_loader = make_loader(SoccerWindows(split="train", augment=True), batch_size=args.batch_size, shuffle=True)
+    train_ds = SoccerWindows(split="train", augment=True)
+    if args.train_matches:
+        unknown = set(args.train_matches) - set(train_ds.keys)
+        if unknown:
+            ap.error(f"--train-matches must be training matches {train_ds.keys}; got {sorted(unknown)}")
+        train_ds = SoccerWindows(split=args.train_matches, augment=True)
+    train_loader = make_loader(train_ds, batch_size=args.batch_size, shuffle=True)
     val_loader = make_loader(SoccerWindows(split="val"), batch_size=256, shuffle=False)
 
     b2 = b2_on(val_loader)
