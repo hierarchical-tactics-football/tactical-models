@@ -15,7 +15,7 @@ import subprocess
 import tarfile
 from pathlib import Path
 
-from htf.data import DATA_ROOT, SoccerWindows
+from htf.data import CODE_ROOT, DATA_ROOT, SoccerWindows
 
 REPO = Path(__file__).resolve().parents[1]
 CODE = ("htf", "candidate_architectures", "requirements.txt")
@@ -46,7 +46,8 @@ def main(argv=None):
     with tarfile.open(out, "w:gz") as tar:
         for f in files:
             tar.add(REPO / f, f"{TOP}/{f}")
-        for f in ["soccer_dataset.py", "meta.json", *(f"{k}.npz" for k in matches)]:
+        tar.add(CODE_ROOT / "soccer_dataset.py", f"{DATA_DIR}/soccer_dataset.py")
+        for f in ["meta.json", *(f"{k}.npz" for k in matches)]:
             tar.add(DATA_ROOT / f, f"{DATA_DIR}/{f}")
         info = tarfile.TarInfo(f"{TOP}/VERSION")
         info.size = len(version.encode())
