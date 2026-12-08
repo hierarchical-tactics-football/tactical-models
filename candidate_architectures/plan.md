@@ -60,13 +60,12 @@ Measured on MPS at batch 64, short bursts (5 steps). Earlier long runs here were
 ## Training on a Colab T4 from VS Code
 **Status (2026-12-01): everything below is tested except on the T4 itself.** CUDA counts as verified once notebook cell 3 passes there. Until then, the speed is unknown.
 
-1. `python3 -m candidate_architectures.make_bundle` writes `runs/colab_bundle.tar.gz` (25 MB): committed code plus the train and val matches. Both repos are private, so this replaces cloning with a token. `test` and `metrica` aren't in it.
+1. `python3 -m candidate_architectures.make_bundle` writes `runs/colab_bundle.tar.gz` (25 MB): committed code plus the train and val matches (data v1 unless `HTF_DATA_ROOT` points elsewhere). Both repos are private, so this replaces cloning with a token. `test` and `metrica` aren't in it.
 2. Open `candidate_architectures/colab.ipynb` → Select Kernel → Colab → New Colab Server → GPU → T4.
-3. In the VS Code explorer, right-click the bundle → *Upload to Colab*.
-4. Run cells 1–3. Cell 3 checks every model on the GPU and prints the speed-up over this Mac.
-5. **Go/no-go:** use the T4 if "vs M2" is about 1.5× or more for the models you'll train. Otherwise stay on MPS.
-6. Run cell 4. Keep VS Code open and the Mac awake (`caffeinate -dims`).
-7. Run cell 5, download `results.zip` from the Colab side bar, and `unzip results.zip -d runs/colab`.
+3. In the VS Code explorer, right-click the bundle → *Upload to Colab* (it lands in `/content`).
+4. Run cells 1 (settings) and 2 (Drive + unpack); cell 3 (GPU check, about 10 min) is optional.
+5. Run **one model cell at a time** (section 4: `thrm`, `thrm_flat`, `tlstm`, `hrm_hist`, `b3`). Runs go to `My Drive/htf-candidates-v1/runs/cand_<model>_<core>_s0/`, saved every epoch.
+6. Section 5 compares the runs and writes `results.zip`; download it and `unzip results.zip -d runs/colab`.
 
 - After a disconnect: reconnect and run all the cells again. Runs live on Drive, so at most one epoch is lost. `drive.mount` gives that server access to the whole Drive; `USE_DRIVE = False` avoids it, but then a lost server loses its runs.
 - Free sessions last at most 12 h, end when idle, and GPU access isn't guaranteed. Google doesn't say what happens when VS Code closes, so assume the run stops. Use notebook cells only: the free tier forbids SSH and remote control.
