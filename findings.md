@@ -235,3 +235,22 @@ The four trained candidates share one pattern: each gets to B3's level in fewer 
 **2. The low level passes messages, but not locally.** Removing interaction in the core costs +0.27 / +1.35 m. Its attention is close to uniform by distance (agents within 10 m get 0.9× the uniform share), and removing the edge features changes nothing (+0.004 m).
 **3. Refinement does no work.** Segments 2–4 move the forecast 2–5 cm and leave its error unchanged; the states converge (z_L under 1% change per step by the end).
 **4. Reading:** HRM is working as a set transformer with a global token, which explains why it ties networks of its size. The likely cause is design, not tuning: the core iterates on one static snapshot, so "fast" and "slow" are iteration counts, not timescales of play. Action plan: `analysis/plan.md` (main fix: a core that steps through time, low level per frame, high level per second).
+
+## 2026-12-08: HRM + history retrained (seed 0) and analysed: the hierarchy isn't used as one
+
+`python3 htf/train.py --core hrm --history --seed 0 --epochs 60 --patience 8 --out runs/hrmhist_s0_full` (MPS, about 2.1 min per epoch): early stopping at epoch 30, best epoch 22. Player ADE@4s 1.87, ball 7.58, ball FDE@4s 14.96 m. That reproduces Inayah's 3-seed result (1.86 ± 0.01 / 7.63 ± 0.06 / 14.99 ± 0.08), so this checkpoint stands in for the main HRM model. Analysis: `analysis/output/hrmhist_s0_full/report.md` (B3 control: `b3_s0_long`, 19 epochs; it only affects the probe comparison).
+
+| check | result |
+|---|---|
+| one cycle only (4 low-level steps, 1 high-level update, 1 segment of 4) | **no loss**: −0.002 m players, −0.02 m ball |
+| segments 2–4 removed | +0.002 / +0.03 m; forecast moves 24, 8, 3 cm between segments |
+| high level shuffled across windows | +0.13 m players, **+1.02 m ball** |
+| core message passing removed | +0.36 / +1.81 m |
+| edge features / context / history removed | +0.008 / +0.01 m; +0.01 / +0.15 m; +0.03 / +0.20 m |
+| slowness (lower = slower) | z_H 0.51, z_L 0.43, encoder 0.31: **the "slow" state is the fastest-changing** |
+| team-level probes | z_H no better than averaging agents, and worse on team spread (0.67–0.68 vs 0.76–0.84); transition AUC 0.83 vs 0.80 |
+| low-level attention within 10 m | 1.3× the uniform share (mildly local) |
+
+**1. The recurrence is idle.** One HRM cycle does everything the 32-step, 4-segment loop does. The extra depth that defines HRM contributes nothing here.
+**2. The high level is a learned global summary, used mostly for the ball,** not a slow team-level module. Consistent with the history gain being on the ball.
+**3. Same pattern as `refine` (2026-12-08, preliminary), now on the main configuration.** The diagnosis in `analysis/plan.md` holds: the core iterates on one static snapshot, so the hierarchy has no timescales to separate. Next: the temporal HRM (fix 1 there).

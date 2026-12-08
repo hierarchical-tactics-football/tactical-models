@@ -1,6 +1,6 @@
 # Is HRM used as a hierarchy? Analysis and action plan
 
-Status (2026-12-08): **analysis built and run on one HRM checkpoint; the fixes below are not started.**
+Status (2026-12-08): **analysis run on `refine` and on HRM + history (retrained, seed 0); both show the same pattern. The fixes below are not started.**
 
 ## The question
 HRM ties the LSTM and B3 on players and helps a little on the ball (findings.md). That only measures outputs. The real question is whether the high and low modules took on different roles on the pitch, or whether HRM behaves like any network of its size.
@@ -36,7 +36,12 @@ Full report: [output/cand_refine_hrm_s0/report.md](output/cand_refine_hrm_s0/rep
 
 **Reading:** HRM *uses* its high level, but as a global summary channel: a learned pooling of all agents that each agent reads back. It isn't a slow, team-level planner. It holds no more team information than averaging the agents, it changes as fast as the low level, and the refinement loop settles to a fixed point. The low level does pass messages, but almost uniformly, so it isn't the local interaction it's meant to be. In short, HRM is working as a set transformer with a global token, which is why it ties networks of similar size.
 
-**Caveat:** this is one checkpoint, the `refine` variant, stopped at 25 epochs, and the B3 control is a 19-epoch run. Before the report, rerun on the main HRM checkpoints:
+**Confirmed on HRM + history** (`runs/hrmhist_s0_full`, retrained here; 1.87 / 7.58 m, matching Inayah's 3 seeds). Report: [output/hrmhist_s0_full/report.md](output/hrmhist_s0_full/report.md).
+- Even starker: **one cycle (4 low-level steps, 1 high-level update) matches the full 32-step, 4-segment loop** (−0.002 m players, −0.02 m ball).
+- The high level is used mostly for the ball (shuffled: +0.13 / +1.02 m), changes *faster* than z_L between windows (0.51 vs 0.43), and is worse than pooled agents on team shape.
+- Attention is mildly local (1.3× uniform within 10 m), and the edge features are still ignored.
+
+Still to run with the full-schedule controls (`runs/b3_s0_full` and `runs/hrm_s0_full`, not trained yet), and on the NAS Stage B winner:
 ```
 python3 -m analysis.hrm_analysis --run runs/hrmhist_s0_full --control runs/b3_s0_full   # Inayah's
 python3 -m analysis.hrm_analysis --run runs/hrm_s0_full --control runs/b3_s0_full
