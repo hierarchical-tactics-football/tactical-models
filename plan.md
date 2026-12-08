@@ -51,6 +51,9 @@ Queue order: B3 + history, seeds 0–2 → temporal read (b3, lstm, hrm) → con
 ## Neural architecture search (planned, branch `rayyan/nas`)
 Aging evolution with successive-halving rungs over the shared encoder/decoder/training settings (Stage A, all cores) and HRM's high/low module sizes (Stage B, plus an equal-budget LSTM search). Resumable, so it runs on Inayah's Mac or Colab. Code written and smoke-tested (2026-11-24: Stage A/B/lstm, kill and resume, settings guard, time-budget pause), no real search run yet; the runbook is nas/plan.md §0: see [nas/plan.md](nas/plan.md). It uses its own resized copies of the HRM/LSTM cores and decoder (`nas/`), so nothing under `htf/` changed. Starts after the PR #4 queue, whose runs set the rung lengths.
 
+## Candidate architectures (branch `rayyan/candidate-architectures`)
+Six hand-picked models (`kin`, `pointer`, `st`, `refine`, `rollout`, `combo`), most usable with any core, trained locally while the search runs elsewhere: [candidate_architectures/plan.md](candidate_architectures/plan.md). Implemented and verified (2026-11-29). `kin` (seed 0, full schedule): player 1.825, ball 7.80 m, below the gate against B3 (1.85 / 7.91); `pointer` (seed 0): ball 7.83 m at its best player epoch, stopped at epoch 29 by the player-based stopping rule, so not its end point. `st` (seed 0): 1.861 / 7.94 m, no gain, overfits. `refine` (seed 0, 25 epochs, not converged): 1.897 / 7.96 m. One script: `python3 -m candidate_architectures.train --model NAME`.
+
 ## Out of scope for now
 These belong to later weeks or other repos. Don't start them here yet: carry-over training, B4 (compute-matched stack), ablations A1–A5, the Metrica cross-dataset test, and error analysis and figures (`../research-evaluation`).
 
@@ -65,6 +68,12 @@ These belong to later weeks or other repos. Don't start them here yet: carry-ove
 AdamW, lr 3e-4, batch 64, ≤ 60 epochs with early stopping on `val`, d = 128, y-reflection augmentation on train (`augment=True`), 3 seeds for reported numbers.
 
 ## Changelog
+- **2026-12-08**: `viz/`: forecast visualizer (animated game-state graph with true and predicted futures; `python3 -m viz.run`), `tests/test_viz.py`.
+- **2026-12-06:** Data version 2 support: `htf/data.py` loads a data-only folder (`HTF_DATA_ROOT=../data-pipeline/dataset-expansion/v2`, data-pipeline PR #1); `htf/train.py --train-matches` and `scripts/learning_curve.sh` (dataset-expansion Step 0, not run yet). See `../data-pipeline/dataset-expansion/handoff.md`.
+- **2026-12-06**: `st` and `refine` (partial) seed 0 trained; summary of the candidates in findings.md.
+- **2026-12-01**: `kin` and `pointer` seed 0 trained; findings.md.
+- **2026-12-01**: candidate architectures can train on a Colab GPU from VS Code (`make_bundle`, `check_device`, `colab.ipynb`); `train.py` keeps a fallback checkpoint. Not run on a T4 yet. `nas/colab.ipynb` clones the repos, which are private, so it needs a GitHub token as written.
+- **2026-11-29**: `candidate_architectures/`: six new architectures, one training script, comparison tool, tests. Velocity-feature leak written up in findings.md (for data-pipeline).
 - **2026-11-23**: `nas/`: architecture search code (ResizedHRMCore, search space, resumable trial training, ledger, aging evolution with rungs, analysis, Colab notebook) and `tests/test_nas.py`. Not run yet.
 - **2026-11-23**: `nas/plan.md`: architecture search plan (no code yet).
 - **2026-11-22**: encoder options `temporal_read`, `context` (`--temporal-read`, `--context`); `--lr-schedule cosine`; HRM `--cycles`/`--t-steps`; `model_kwargs` shared by train.py and eval_segments.py; `scripts/queue.sh` with the next 12 runs.
