@@ -92,6 +92,31 @@ def test_end_to_end_on_small_checkpoints():
         assert "## Verdicts" in report and "high=shuffle" in report and (Path(d) / "out" / "figures.png").exists()
 
 
+
+def test_temporal_hrm_analysis():
+    batch = _batch()
+    torch.manual_seed(0)
+    model = build_candidate("thrm").eval()
+    with torch.no_grad():
+        want = model.forward_all(batch)[0]
+    out = trace(model, batch)
+    assert torch.equal(out["forecasts"][0], want) and model.knockout is None
+    assert len(out["z_L"]) == 20 + 19 and len(out["z_H"]) == 4 + 3            # every frame; every second
+    try:
+        trace(model, batch, Knockout(segments=1))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("segment knockouts don't apply to the temporal HRM")
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / "thrm").mkdir()
+        torch.save({"model": model.state_dict(), "epoch": 1, "args": {"model": "thrm", "core": "hrm"}},
+                   Path(d) / "thrm" / "best.pt")
+        assert load_hrm(Path(d) / "thrm")[1] == "temporal"
+        analysis_main(["--run", str(Path(d) / "thrm"), "--quick", "--device", "cpu", "--out", str(Path(d) / "out")])
+        assert "## Verdicts" in (Path(d) / "out" / "report.md").read_text()
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

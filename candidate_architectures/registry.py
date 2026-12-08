@@ -18,6 +18,7 @@ from .encoders import SpaceTimeEncoder
 from .heads import BallPointer, MLPHead, RolloutHead
 from .inputs import DampedVelocity, KinEncoder, N_NODE_KIN
 from .refine import RefineHRM
+from .temporal import TemporalHRM, TemporalLSTM
 
 
 class CandidateForecaster(nn.Module):
@@ -68,6 +69,9 @@ MODELS = {
     "st": Spec("space-time attention encoder instead of GAT + GRU", ANY, {"st": True}),
     "refine": Spec("HRM + history whose segments refine their own forecast", ("hrm",)),
     "rollout": Spec("1 s chunks with message passing at predicted positions", ANY, {"rollout": True}),
+    "thrm": Spec("temporal HRM: low level every frame, high level every 1 s, through the forecast", ("hrm",)),
+    "thrm_flat": Spec("temporal HRM with the high level every frame (control: no separate timescale)", ("hrm",)),
+    "tlstm": Spec("temporal LSTM on the same per-frame pipeline (control)", ("lstm",)),
     "combo": Spec("kin + st + rollout + pointer", ANY,
                   {"kin": True, "st": True, "rollout": True, "pointer": True}),
 }
@@ -90,6 +94,10 @@ def build(model: str, core: str | None = None) -> nn.Module:
         return CandidateForecaster(core, **MODELS[model].options)
     if model == "refine":
         return RefineHRM(GraphEncoder(d=128))
+    if model in ("thrm", "thrm_flat"):
+        return TemporalHRM(period=5 if model == "thrm" else 1)
+    if model == "tlstm":
+        return TemporalLSTM()
     return build_model(core, core_kw={"history": True} if model == "hrm_hist" else None)
 
 

@@ -68,6 +68,7 @@ These belong to later weeks or other repos. Don't start them here yet: carry-ove
 AdamW, lr 3e-4, batch 64, ≤ 60 epochs with early stopping on `val`, d = 128, y-reflection augmentation on train (`augment=True`), 3 seeds for reported numbers.
 
 ## Changelog
+- **2026-12-08**: temporal HRM (`thrm`) and its controls (`thrm_flat`, `tlstm`) in `candidate_architectures/temporal.py`; the HRM analysis supports them. Not trained yet.
 - **2026-12-08**: HRM + history retrained (seed 0, 1.87 / 7.58 m) and analysed: one HRM cycle matches the full loop; the high level is a global summary, not slow or team-specific (findings.md).
 - **2026-12-08**: `analysis/`: HRM analysis (knockouts, iteration dynamics, attention locality, slowness, probes) and action plan; first run on `refine` in findings.md. `tests/test_hrm_analysis.py`.
 - **2026-12-08**: `viz/`: forecast visualizer (animated game-state graph with true and predicted futures; `python3 -m viz.run`), `tests/test_viz.py`.

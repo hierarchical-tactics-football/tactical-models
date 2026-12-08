@@ -88,6 +88,19 @@ Tested locally: the bundle unpacked in an empty folder (all 20 pairs pass `check
 | `cand_st_b3_s0` (MPS) | 40 (best 32) | 1.861 | 7.94 | no gain; overfits (train 1.89 vs val 2.25 m pooled at the end): capacity isn't the limit |
 | `cand_refine_hrm_s0` (MPS) | 25 (cap; best 22) | 1.897 | 7.96 | not converged; ball ahead of plain HRM early, not yet below HRM + history (7.63) |
 
+## Temporal HRM (fix 1 from analysis/plan.md, 2026-12-08)
+The HRM analysis found the hierarchy unused: one HRM cycle matches the whole loop, and the "slow" state changes faster than the fast one, because `HRMCore` iterates on one static summary. These three models step through time instead (`temporal.py`):
+
+| `--model` | what | parameters | M2 s/step (batch 64) |
+|---|---|---:|---:|
+| `thrm` | per-frame graph encoder (no GRU); HRM low level every frame (0.2 s), high level every 5 frames (1 s), continuing through the 20 forecast steps with edges rebuilt from predicted positions | 670k | 0.76 |
+| `thrm_flat` | the same, high level every frame: tests whether the *separation* of timescales helps | 670k | 0.82 |
+| `tlstm` | the same pipeline, per-agent LSTM instead of the HRM modules (interaction only in the per-frame encoder) | 482k | 0.70 |
+
+Compare with `b3` (340k), `hrm` and `hrm_hist` (791k / 860k) from `htf/train.py`. These are about 2.5× slower per step than HRM on the M2 (two encoder passes per window, 40 sequential steps), so train them on a Colab T4 (`colab.ipynb`: `MODELS = ["thrm", "thrm_flat", "tlstm"]`).
+
+**Success** (gate as above, 3 seeds): `thrm` beats `thrm_flat` and `tlstm` by more than 0.04 m (players) or 0.2 m (ball), and `python3 -m analysis.hrm_analysis --run runs/cand_thrm_hrm_s0` flips the verdicts: z_H slower than z_L between windows, more team information than pooled agents, and the high level costing accuracy when shuffled.
+
 ## Not included
 - A multi-mode ball head: it changes the reported metric.
 - Routing players to B3 and the ball to HRM: HRM + history already matches both.

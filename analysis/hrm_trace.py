@@ -4,8 +4,8 @@
     out = trace(model, batch)                            # same forecasts as model.forward_all(batch)
     out = trace(model, batch, Knockout(high="shuffle"))  # ... with the high-level state shuffled
 
-Supported: `htf` Forecaster with `HRMCore` (any options) or `nas` `ResizedHRMCore`, and the
-candidate `RefineHRM`. The loop below mirrors `HRMCore.forward` and `RefineHRM.forward_all` line for
+Supported: `htf` Forecaster with `HRMCore` (any options) or `nas` `ResizedHRMCore`, the candidate
+`RefineHRM`, and the candidate `TemporalHRM` (`thrm`, `thrm_flat`; it records its own states). The loop below mirrors `HRMCore.forward` and `RefineHRM.forward_all` line for
 line; `tests/test_hrm_analysis.py` checks the traced forecasts equal the models' own.
 
 Knockouts (all at test time, nothing retrained):
@@ -62,6 +62,8 @@ def load_hrm(run_dir, device: str = "cpu"):
         model = model.to(device).eval()
     if type(model).__name__ == "RefineHRM":
         return model, "refine"
+    if type(model).__name__ == "TemporalHRM":
+        return model, "temporal"
     if not hasattr(model, "core") or not hasattr(model.core, "f_H"):
         raise SystemExit(f"{run_dir} is not an HRM model")
     return model, "hrm"
@@ -90,6 +92,8 @@ def trace(model, batch: dict, ko: Knockout | None = None, perm: torch.Tensor | N
     "attn": low-level attention (B,heads,N,N) in the last step}.
     """
     ko = ko or Knockout()
+    if type(model).__name__ == "TemporalHRM":
+        return _trace_temporal(model, batch, ko, perm)
     refine = type(model).__name__ == "RefineHRM"
     core = model.core
     x = model.encoder(batch)
@@ -153,3 +157,24 @@ def trace(model, batch: dict, ko: Knockout | None = None, perm: torch.Tensor | N
         else:
             out["forecasts"].append(last + model.decoder(z).cumsum(dim=1))
     return out
+
+
+def _trace_temporal(model, batch, ko, perm):
+    """TemporalHRM records its own states; knockouts are applied through `model.knockout`.
+
+    `z_L` / `z_H` list every update through observation and forecast (each step is 0.2 s of play);
+    `z_L_now` / `z_H_now` are the states at the last observed frame, used for probes and slowness."""
+    if ko.steps or ko.segments or not ko.history:
+        raise ValueError("steps, segments and history knockouts don't apply to TemporalHRM")
+    B = batch["x_obs"].shape[0]
+    if perm is None:
+        perm = torch.roll(torch.arange(B, device=batch["x_obs"].device), 1)
+    record = {}
+    model.knockout = None if ko == Knockout() else (ko, perm)
+    try:
+        forecasts = model.forward_all(batch, record)
+    finally:
+        model.knockout = None
+    return {"forecasts": forecasts, "z_L": record["z_L"], "z_H": record["z_H"], "x": record["x"],
+            "z_L_now": record["z_L_now"], "z_H_now": record["z_H_now"],
+            "seen": batch["mask_obs"].any(dim=1), "attn": record["attn"]}

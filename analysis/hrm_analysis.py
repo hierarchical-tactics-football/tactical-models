@@ -49,9 +49,12 @@ def default_device():
     return "mps" if torch.backends.mps.is_available() else "cpu"
 
 
-def knockouts(core) -> list:
+def knockouts(model) -> list:
     kos = [Knockout(), Knockout(high="shuffle"), Knockout(high="zero"), Knockout(interaction=False),
            Knockout(edge_bias=False), Knockout(pool=False), Knockout(context=False)]
+    if type(model).__name__ == "TemporalHRM":         # no history read, steps are time, no segments
+        return kos
+    core = model.core
     if core.history:
         kos.append(Knockout(history=False))
     kos += [Knockout(steps=core.t_steps), Knockout(segments=1)]
@@ -137,8 +140,8 @@ def collect(model, control, loader, device, kos=None, probe_only=False):
     for raw in loader:
         b = to_device(raw, device)
         full = trace(model, b)
-        reps["z_H"].append(full["z_H"][-1].float().cpu().numpy())
-        reps["z_L"].append(full["z_L"][-1].float().cpu().numpy())
+        reps["z_H"].append(full.get("z_H_now", full["z_H"][-1]).float().cpu().numpy())
+        reps["z_L"].append(full.get("z_L_now", full["z_L"][-1]).float().cpu().numpy())
         reps["x"].append(full["x"].float().cpu().numpy())
         if control is not None:
             with torch.no_grad():
@@ -411,7 +414,7 @@ def main(argv=None):
         val = torch.utils.data.Subset(val, range(512))
     train = SoccerWindows(split="train")
     idx = np.random.default_rng(0).choice(len(train), min(args.probe_train, len(train)), replace=False)
-    va = collect(model, control, make_loader(val, batch_size=64), args.device, knockouts(model.core))
+    va = collect(model, control, make_loader(val, batch_size=64), args.device, knockouts(model))
     tr = collect(model, control, make_loader(torch.utils.data.Subset(train, sorted(idx)), batch_size=64),
                  args.device, probe_only=True)
     res = {"errors": va["errors"], "dynamics": va["dynamics"], "attention": va["attention"],

@@ -34,7 +34,8 @@ from .registry import build, variants
 MPS = {"b3 b3": .28, "lstm lstm": .34, "hrm hrm": .43, "hrm_hist hrm": .45, "kin b3": .28, "kin lstm": .35,
        "kin hrm": .43, "pointer b3": .28, "pointer lstm": .35, "pointer hrm": .44, "st b3": .39, "st lstm": .45,
        "st hrm": .54, "refine hrm": .47, "rollout b3": .30, "rollout lstm": .37, "rollout hrm": .53,
-       "combo b3": .42, "combo lstm": .49, "combo hrm": .66}
+       "combo b3": .42, "combo lstm": .49, "combo hrm": .66,
+       "thrm hrm": .76, "thrm_flat hrm": .82, "tlstm lstm": .70}                      # 2026-12-08
 TOLERANCE = 1e-4      # |loss on this device - loss on CPU|, metres
 WARMUP, TIMED = 4, 8
 
@@ -124,7 +125,7 @@ def main(argv=None) -> int:
             print(f"{model:9s} {core:5s} FAILED\n{traceback.format_exc()}", flush=True)
             continue
         step = r["s_per_step"] + load
-        r["speedup_vs_m2"] = (MPS[key] + 0.012) / step
+        r["speedup_vs_m2"] = (MPS[key] + 0.012) / step if key in MPS else float("nan")
         rows[key] = r
         print(f"{model:9s} {core:5s} {r['diff']:9.1e} {r['s_per_step']:7.3f} {step * 195 / 60:10.2f} "
               f"{r['speedup_vs_m2']:5.1f}x {r['gb']:8.1f}", flush=True)
