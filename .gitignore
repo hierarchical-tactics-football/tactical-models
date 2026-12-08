@@ -6,4 +6,5 @@ checkpoints/
 *.pt
 .DS_Store
 proposal/
-viz/output/
+viz/output/*
+!viz/output/hrm_vs_lstm_val1820.gif
