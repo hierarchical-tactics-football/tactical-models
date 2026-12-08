@@ -100,6 +100,20 @@ Compare with `b3` (340k), `hrm` and `hrm_hist` (791k / 860k) from `htf/train.py`
 
 **Success** (gate as above, 3 seeds): `thrm` beats `thrm_flat` and `tlstm` by more than 0.04 m (players) or 0.2 m (ball), and `python3 -m analysis.hrm_analysis --run runs/cand_thrm_hrm_s0` flips the verdicts: z_H slower than z_L between windows, more team information than pooled agents, and the high level costing accuracy when shuffled.
 
+### Retry on data v2 (after the v1 runs)
+Is the limit the amount of data? The evidence is mixed:
+- **For data being the limit (all on v1, 5 training matches):** every core ties on players, and the biggest model (`st`) overfits.
+- **Against it, on players:** B3 trained on v2 (5 DFL + 18 SkillCorner matches, about 4× the windows) still gets 1.858 m on players. The ball improved slightly (7.73 vs 7.90 m, 1 seed, together with the velocity fix).
+
+So more data of the v2 kind didn't move a *small* model's player error. But B3 may simply have nothing to gain from it, whereas `thrm`, with more parameters and a forecast that unrolls step by step, could. That makes v2 worth a retry for the temporal models.
+
+How (Colab, same notebook):
+1. On the Mac: `HTF_DATA_ROOT=../data-pipeline/dataset-expansion/v2 python3 -m candidate_architectures.make_bundle --out runs/v2/colab_bundle.tar.gz` (73 MB; already built for commit 0ea62b6).
+2. On a new Colab server, upload `runs/v2/colab_bundle.tar.gz`, set `DATA_VERSION = 2` in cell 1, and run cells 1–2. Runs go to `My Drive/htf-candidates-v2/runs/`, next to the earlier v2 B3 run.
+3. Run the `thrm`, `thrm_flat` and `tlstm` cells. Skip `b3`: `cand_b3_b3_s0` already exists there (T4, 45 epochs), and its cell returns at once. Run `hrm_hist` if time allows. Epochs are about 4× longer than on v1 (about 2–2.5 h per temporal model on a T4).
+
+Read it as: each model's v2 result against its own v1 result, and `thrm` against `thrm_flat` / `tlstm` / `b3` within v2. If `thrm` gains from v2 and B3 doesn't, then data was holding the hierarchy back. If nothing gains, the limit is elsewhere: the 4 s horizon's inherent uncertainty, or the SkillCorner data (broadcast tracking, 35% of player targets masked) not matching the DFL validation match. Analyse with `HTF_DATA_ROOT` set to v2: `python3 -m analysis.hrm_analysis --run runs/colab_v2/cand_thrm_hrm_s0`.
+
 ## Not included
 - A multi-mode ball head: it changes the reported metric.
 - Routing players to B3 and the ball to HRM: HRM + history already matches both.
