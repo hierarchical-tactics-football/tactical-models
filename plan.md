@@ -68,6 +68,7 @@ These belong to later weeks or other repos. Don't start them here yet: carry-ove
 AdamW, lr 3e-4, batch 64, ≤ 60 epochs with early stopping on `val`, d = 128, y-reflection augmentation on train (`augment=True`), 3 seeds for reported numbers.
 
 ## Changelog
+- **2026-12-08**: `analysis/`: HRM analysis (knockouts, iteration dynamics, attention locality, slowness, probes) and action plan; first run on `refine` in findings.md. `tests/test_hrm_analysis.py`.
 - **2026-12-08**: `viz/`: forecast visualizer (animated game-state graph with true and predicted futures; `python3 -m viz.run`), `tests/test_viz.py`.
 - **2026-12-06:** Data version 2 support: `htf/data.py` loads a data-only folder (`HTF_DATA_ROOT=../data-pipeline/dataset-expansion/v2`, data-pipeline PR #1); `htf/train.py --train-matches` and `scripts/learning_curve.sh` (dataset-expansion Step 0, not run yet). See `../data-pipeline/dataset-expansion/handoff.md`.
 - **2026-12-06**: `st` and `refine` (partial) seed 0 trained; summary of the candidates in findings.md.

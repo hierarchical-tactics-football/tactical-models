@@ -226,3 +226,12 @@ Read-only checks on 2,500 random `train` windows (errors are ADE@4s in metres); 
 ## 2026-12-06: candidate architectures so far
 
 The four trained candidates share one pattern: each gets to B3's level in fewer epochs, and the early lead shrinks by the end. None clears the gate against fully trained B3, and none beats HRM + history on the ball. `st` (most capacity) overfits most. The likely limit is the 5 training matches, not the architecture. The one consistent direction is `kin` (physics anchor, better on every metric by a margin within noise); it needs seeds 1–2 before it can be claimed.
+
+## 2026-12-08: is HRM used as a hierarchy? (analysis of `refine`, preliminary)
+
+`python3 -m analysis.hrm_analysis --run runs/cand_refine_hrm_s0 --control runs/b3_s0_long`. Full report in `analysis/output/cand_refine_hrm_s0/report.md`; method and action plan in `analysis/plan.md`. One checkpoint (HRM + history with forecast feedback, 25 epochs); the main HRM runs still need the same analysis. `val`, metres.
+
+**1. The high level is used, as a global summary, not as a team-level planner.** Giving each window another window's z_H costs +0.40 m (players) and +2.11 m (ball). But z_H carries no more team-level information than averaging the agent states (8 probes, within ±0.02 R²), except a slight edge on detecting transitions (AUC 0.84 vs 0.80). And it changes as much between windows 1 s apart as the low level does (0.32 vs 0.35 of a random pair's distance).
+**2. The low level passes messages, but not locally.** Removing interaction in the core costs +0.27 / +1.35 m. Its attention is close to uniform by distance (agents within 10 m get 0.9× the uniform share), and removing the edge features changes nothing (+0.004 m).
+**3. Refinement does no work.** Segments 2–4 move the forecast 2–5 cm and leave its error unchanged; the states converge (z_L under 1% change per step by the end).
+**4. Reading:** HRM is working as a set transformer with a global token, which explains why it ties networks of its size. The likely cause is design, not tuning: the core iterates on one static snapshot, so "fast" and "slow" are iteration counts, not timescales of play. Action plan: `analysis/plan.md` (main fix: a core that steps through time, low level per frame, high level per second).
