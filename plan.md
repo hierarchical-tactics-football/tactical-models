@@ -68,6 +68,7 @@ These belong to later weeks or other repos. Don't start them here yet: carry-ove
 AdamW, lr 3e-4, batch 64, ≤ 60 epochs with early stopping on `val`, d = 128, y-reflection augmentation on train (`augment=True`), 3 seeds for reported numbers.
 
 ## Changelog
+- **2026-12-08**: `thrm2` on data v2, 9 epochs (training): players 1.879, ball 7.53 m, ahead of B3 v2 at the same epoch; no overfitting (findings.md).
 - **2026-12-08**: `thrm2` (v1, seed 0): 1.95 / 7.96 m; local attention and slow high level, but overfits. Next: `thrm2` / `thrm2_flat` on data v2.
 - **2026-12-08**: `thrm` trained on Colab (2.01 / 8.25 m) and analysed: timescales separate, accuracy trails at short range. v2 models `thrm2`, `thrm2_flat`, `tlstm2` (damped-velocity start, local attention); notebook updated.
 - **2026-12-08**: temporal HRM (`thrm`) and its controls (`thrm_flat`, `tlstm`) in `candidate_architectures/temporal.py`; the HRM analysis supports them. Not trained yet.

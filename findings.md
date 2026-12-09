@@ -287,3 +287,18 @@ The four trained candidates share one pattern: each gets to B3's level in fewer 
 **2. Still behind B3 on players (1.95 vs 1.85 m), level on the ball (7.96 vs 7.90), behind HRM + history.**
 **3. It now overfits.** Training loss 1.92 m against about 2.22 m on `val` at the end; `val` stopped improving after epoch 21. `thrm` underfit; v2 fixed learning, and the 5 training matches are now the limit. That makes data v2 (4× the training windows) the right next test. B3 gained nothing on players from v2, but B3 wasn't overfitting.
 **4. Not specialised.** The high level carries no team-level information beyond averaging the agents (0 of 9 probes), though the model relies on it (shuffled: +0.71 / +1.68 m).
+
+## 2026-12-08: `thrm2` on data v2, first 9 epochs (seed 0, Colab T4, still training)
+
+`train("thrm2")` with `DATA_VERSION = 2`, `runs/colab_v2/cand_thrm2_hrm_s0` (snapshot after a 60-minute session; about 6.2 min per epoch). Analysis with `HTF_DATA_ROOT` = v2, no probe control: `analysis/output/cand_thrm2_hrm_s0_v2/report.md`. `val` (the same windows as v1; velocities now past-only), metres.
+
+| | players ADE@4s | ball ADE@4s | ball FDE@4s |
+|---|---:|---:|---:|
+| `thrm2` v2, epoch 9 | 1.879 | 7.53 | 14.63 |
+| B3 v2 (T4) at epoch 9 / at its best (epoch 37) | 1.94 / 1.858 | 8.07 / 7.73 | – / 15.89 |
+| `thrm2` v1 (final, epoch 21) | 1.95 | 7.96 | 15.39 |
+
+**1. The lowest ball error of any model so far, and ahead of B3 on the same data at the same epoch** on players too. Still improving at about 0.02 m per epoch on players. One seed, unfinished: provisional.
+**2. More data removed the overfitting.** Training loss 2.10 against `val` 2.13 (pooled), against a 0.3 m gap on v1. On v1, B3 gained nothing on players from v2 (it wasn't overfitting); `thrm2` was, and gains.
+**3. Analysis:** local low-level attention (2.2× the uniform share within 10 m); geometry matters (+0.05 m without it); heavy use of the high level (shuffled: +0.53 / +1.60 m); and the first team-level probe where z_H beats pooled agents (the defending team's displacement over 4 s, +0.044 R²). But z_H is no slower than z_L at this point (0.48 vs 0.46), unlike `thrm2` on v1 (0.42 vs 0.47).
+**4. Next:** finish `thrm2`, then `thrm2_flat` on v2 (does the separate timescale cause the gain?), compared with B3 v2 at a matched epoch.
