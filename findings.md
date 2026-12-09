@@ -269,3 +269,21 @@ The four trained candidates share one pattern: each gets to B3's level in fewer 
 **2. The timescales separated, for the first time.** Between windows 1 s apart, z_H moves 0.40 of a random pair's distance and z_L 0.48 (HRM + history: 0.51 vs 0.43, the wrong way round). The model relies on z_H heavily: shuffled across windows, +1.60 m players, +3.95 m ball.
 **3. Still not specialised or local.** On team-level probes z_H is no better than pooled agents (transition AUC 0.84 vs 0.80 is the only edge). Low-level attention is uniform by distance (0.9× within 10 m), and the edge features are ignored (+0.003 m without them).
 **4. Next: v2.** `thrm2` / `thrm2_flat` / `tlstm2` start each step from damped velocity (as `kin`) and add a learned distance penalty to the low-level attention. `thrm_flat` was stopped after 4 epochs, since it shares v1's problems; it is not reported.
+
+## 2026-12-08: temporal HRM v2 `thrm2` (seed 0, Colab T4, data v1) and its analysis
+
+`train("thrm2")`, `runs/colab/cand_thrm2_hrm_s0`, about 89 s per epoch on a T4. Early stopping at epoch 29, best epoch 21. Analysis: `analysis/output/cand_thrm2_hrm_s0/report.md`. `val`, metres.
+
+| | `thrm` | `thrm2` | B3 (3 seeds) | HRM + history |
+|---|---:|---:|---:|---:|
+| player ADE@1s / ADE@4s / FDE@4s | 0.35 / 2.01 / 4.56 | 0.29 / 1.95 / 4.48 | – / 1.85 / 4.37 | 0.25 / 1.87 / 4.41 |
+| ball ADE@4s / FDE@4s | 8.25 / 15.65 | 7.96 / 15.39 | 7.90 / 15.52 | 7.58 / 14.96 |
+| attention within 10 m (× uniform) | 0.9× | 1.8× | | 1.3× |
+| geometry removed (edge bias + distance prior) | +0.003 / +0.01 | +0.07 / +0.17 | | +0.01 / +0.01 |
+| slowness z_H vs z_L (lower = slower) | 0.40 vs 0.48 | 0.42 vs 0.47 | | 0.51 vs 0.43 |
+| team probes where z_H beats pooled agents | 1 of 9 | 0 of 9 | | 1 of 9 |
+
+**1. The fixes did what they targeted.** The damped-velocity start cut the 1 s error (0.35 → 0.29 m), and the distance prior made the low level local (1.8× the uniform share within 10 m) and made geometry matter. The high level stayed slower than the low level.
+**2. Still behind B3 on players (1.95 vs 1.85 m), level on the ball (7.96 vs 7.90), behind HRM + history.**
+**3. It now overfits.** Training loss 1.92 m against about 2.22 m on `val` at the end; `val` stopped improving after epoch 21. `thrm` underfit; v2 fixed learning, and the 5 training matches are now the limit. That makes data v2 (4× the training windows) the right next test. B3 gained nothing on players from v2, but B3 wasn't overfitting.
+**4. Not specialised.** The high level carries no team-level information beyond averaging the agents (0 of 9 probes), though the model relies on it (shuffled: +0.71 / +1.68 m).
