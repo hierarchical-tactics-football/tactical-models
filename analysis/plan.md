@@ -60,7 +60,7 @@ python3 -m analysis.hrm_analysis --run nas/runs/B/c0003_hrm --control runs/b3_s0
 Each fix gets the same check: rerun `analysis.hrm_analysis` on the new model and look for the verdicts above to flip, then compare accuracy with the controls at a fixed epoch count, 3 seeds. Every fix also has a version for the LSTM and B3, so any gain is credited fairly.
 
 ### 1. Temporal HRM: the core steps through time (main fix; 1–2 days code, then Colab)
-**Implemented (2026-12-08):** `candidate_architectures/temporal.py`, models `thrm`, `thrm_flat`, `tlstm`; analysis supports `thrm` (states at the last observed frame for probes and slowness). Not trained yet.
+**Implemented and run (2026-12-08):** `thrm` separated the timescales (z_H slower than z_L) but trailed B3 at short range, and its attention stayed uniform. Revised as `thrm2` (damped-velocity start, local attention prior), with controls `thrm2_flat` and `tlstm2`. See findings.md.
 Make the two timescales real:
 - **Encoder:** per-frame GAT only (no GRU), giving one embedding per agent per observed frame.
 - **Low level:** one step per frame (0.2 s), reading that frame's embedding: the fast module.

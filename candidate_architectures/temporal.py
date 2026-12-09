@@ -19,6 +19,16 @@ Models (registered in `registry.py`, trained with `train.py` like the other cand
 Both decode autoregressively: each predicted frame is embedded with the observed frames' encoder,
 with edges rebuilt from the predicted positions. Predicted positions are detached where they become
 the next input, so gradients flow through the recurrent states, not back through earlier outputs.
+
+Version 2 (`thrm2`, `thrm2_flat`, `tlstm2`), after the analysis of `thrm` (findings.md,
+2026-12-08): `thrm`'s high level became slower than its low level, as intended, but its forecasts
+were worst at short range (0.35 m at 1 s, against about 0.25 m for B3) and its low-level attention
+was uniform by distance. So:
+- `anchor=True`: each step's displacement = the damped-velocity step (as `kin`, learned decay time
+  per agent type) + a learned correction, starting at zero. The model no longer has to rebuild each
+  agent's motion from its state.
+- `local=True` (HRM only): the low-level attention gets a learned distance penalty per head,
+  -softplus(w) * distance / 10 m, starting at 0.55 per 10 m, so it starts local and can widen.
 """
 
 from __future__ import annotations
@@ -31,6 +41,8 @@ from torch import nn
 from htf.data import DATA_ROOT, T_OBS, T_PRED, edge_features
 from htf.models.cores import HRMCore, LSTMCell
 from htf.models.encoder import GraphEncoder
+
+from .inputs import DampedVelocity
 
 _META = json.loads((DATA_ROOT / "meta.json").read_text())
 POS_SCALE = torch.tensor(_META["position_scale_m"])            # (52.5, 34) metres
@@ -90,11 +102,12 @@ class _Rollout(nn.Module):
     """Shared loop: observe 20 frames, then predict 20 steps. Subclasses define `init_state`,
     `step(state, h, mask, pos, t)` and `readout(state)`."""
 
-    def __init__(self, d: int = 128):
+    def __init__(self, d: int = 128, anchor: bool = False):
         super().__init__()
         self.d = d
         self.encoder = FrameEncoder(d=d)
         self.head = StepHead(d)
+        self.anchor = DampedVelocity() if anchor else None
 
     def forward_all(self, batch: dict, record: dict | None = None) -> list:
         frames = self.encoder.frames(batch)                                          # (B,T,N,d)
@@ -109,8 +122,15 @@ class _Rollout(nn.Module):
             record["z_H_now"] = state.get("z_H") if isinstance(state, dict) else None
         pos = batch["last_pos"]
         out = []
+        steps = None
+        if self.anchor is not None:                                                  # damped-velocity steps
+            cum = self.anchor(batch)                                                 # (B,20,N,2)
+            steps = cum - torch.cat([torch.zeros_like(cum[:, :1]), cum[:, :-1]], dim=1)
         for k in range(T_PRED):
-            delta = self.head(self.readout(state)) * seen.unsqueeze(-1).to(pos.dtype)
+            delta = self.head(self.readout(state))
+            if steps is not None:
+                delta = delta + steps[:, k]
+            delta = delta * seen.unsqueeze(-1).to(pos.dtype)
             pos = pos + delta
             out.append(pos)
             if k + 1 < T_PRED:
@@ -131,9 +151,11 @@ class TemporalHRM(_Rollout):
     off at test time, as `analysis/hrm_trace.py` does for `HRMCore`.
     """
 
-    def __init__(self, d: int = 128, heads: int = 4, period: int = 5):
-        super().__init__(d)
+    def __init__(self, d: int = 128, heads: int = 4, period: int = 5, anchor: bool = False, local: bool = False):
+        super().__init__(d, anchor)
         self.period = period
+        # softplus(-0.3) = 0.55 -> a penalty of 0.55 per 10 m at the start
+        self.dist_weight = nn.Parameter(torch.full((heads,), -0.3)) if local else None
         self.core = HRMCore(d, heads=heads)
         self.knockout = None             # (analysis.hrm_trace.Knockout, permutation of the batch) or None
 
@@ -158,6 +180,9 @@ class TemporalHRM(_Rollout):
         c, ko = self.core, self._ko()
         e = edge_features(pos, batch["team"], mask) / c.edge_scale
         bias = c.edge_bias(e).permute(0, 3, 1, 2)                                     # (B,H,N,N)
+        if self.dist_weight is not None:
+            dist = torch.cdist(pos, pos) / 10.0                                       # (B,N,N), per 10 m
+            bias = bias - nn.functional.softplus(self.dist_weight).view(1, -1, 1, 1) * dist.unsqueeze(1)
         if ko is not None and not ko.edge_bias:
             bias = torch.zeros_like(bias)
         if ko is not None and not ko.interaction:
@@ -191,8 +216,8 @@ class TemporalHRM(_Rollout):
 class TemporalLSTM(_Rollout):
     """A 2-layer per-agent LSTM stepping through the same frames (no core-level interaction)."""
 
-    def __init__(self, d: int = 128, n_layers: int = 2):
-        super().__init__(d)
+    def __init__(self, d: int = 128, n_layers: int = 2, anchor: bool = False):
+        super().__init__(d, anchor)
         self.cells = nn.ModuleList(LSTMCell(d, d) for _ in range(n_layers))
 
     def init_state(self, batch):

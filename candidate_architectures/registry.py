@@ -72,6 +72,9 @@ MODELS = {
     "thrm": Spec("temporal HRM: low level every frame, high level every 1 s, through the forecast", ("hrm",)),
     "thrm_flat": Spec("temporal HRM with the high level every frame (control: no separate timescale)", ("hrm",)),
     "tlstm": Spec("temporal LSTM on the same per-frame pipeline (control)", ("lstm",)),
+    "thrm2": Spec("temporal HRM v2: damped-velocity start, local low-level attention", ("hrm",)),
+    "thrm2_flat": Spec("temporal HRM v2, high level every frame (control)", ("hrm",)),
+    "tlstm2": Spec("temporal LSTM v2: damped-velocity start (control)", ("lstm",)),
     "combo": Spec("kin + st + rollout + pointer", ANY,
                   {"kin": True, "st": True, "rollout": True, "pointer": True}),
 }
@@ -98,6 +101,10 @@ def build(model: str, core: str | None = None) -> nn.Module:
         return TemporalHRM(period=5 if model == "thrm" else 1)
     if model == "tlstm":
         return TemporalLSTM()
+    if model in ("thrm2", "thrm2_flat"):
+        return TemporalHRM(period=5 if model == "thrm2" else 1, anchor=True, local=True)
+    if model == "tlstm2":
+        return TemporalLSTM(anchor=True)
     return build_model(core, core_kw={"history": True} if model == "hrm_hist" else None)
 
 

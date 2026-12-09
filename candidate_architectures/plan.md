@@ -96,6 +96,8 @@ The HRM analysis found the hierarchy unused: one HRM cycle matches the whole loo
 | `thrm_flat` | the same, high level every frame: tests whether the *separation* of timescales helps | 670k | 0.82 |
 | `tlstm` | the same pipeline, per-agent LSTM instead of the HRM modules (interaction only in the per-frame encoder) | 482k | 0.70 |
 
+**Version 2** (after `thrm`'s first run; findings.md 2026-12-08): `thrm2`, `thrm2_flat`, `tlstm2` start every forecast step from damped velocity and learn a correction (as `kin`), and the HRM ones add a learned distance penalty to the low-level attention. Same sizes. `thrm` reached 2.01 / 8.25 m, behind B3, mostly at short range, but its high level became slower than its low level, as intended. **Run the v2 models; the notebook's model cells now use them.**
+
 Compare with `b3` (340k), `hrm` and `hrm_hist` (791k / 860k) from `htf/train.py`. These are about 2.5× slower per step than HRM on the M2 (two encoder passes per window, 40 sequential steps), so train them on a Colab T4 (`colab.ipynb`: `MODELS = ["thrm", "thrm_flat", "tlstm"]`).
 
 **Success** (gate as above, 3 seeds): `thrm` beats `thrm_flat` and `tlstm` by more than 0.04 m (players) or 0.2 m (ball), and `python3 -m analysis.hrm_analysis --run runs/cand_thrm_hrm_s0` flips the verdicts: z_H slower than z_L between windows, more team information than pooled agents, and the high level costing accuracy when shuffled.
@@ -110,7 +112,7 @@ So more data of the v2 kind didn't move a *small* model's player error. But B3 m
 How (Colab, same notebook):
 1. On the Mac: `HTF_DATA_ROOT=../data-pipeline/dataset-expansion/v2 python3 -m candidate_architectures.make_bundle --out runs/v2/colab_bundle.tar.gz` (73 MB; already built for commit 0ea62b6).
 2. On a new Colab server, upload `runs/v2/colab_bundle.tar.gz`, set `DATA_VERSION = 2` in cell 1, and run cells 1–2. Runs go to `My Drive/htf-candidates-v2/runs/`, next to the earlier v2 B3 run.
-3. Run the `thrm`, `thrm_flat` and `tlstm` cells. Skip `b3`: `cand_b3_b3_s0` already exists there (T4, 45 epochs), and its cell returns at once. Run `hrm_hist` if time allows. Epochs are about 4× longer than on v1 (about 2–2.5 h per temporal model on a T4).
+3. Run the `thrm2`, `thrm2_flat` and `tlstm2` cells. Skip `b3`: `cand_b3_b3_s0` already exists there (T4, 45 epochs), and its cell returns at once. Run `hrm_hist` if time allows. Epochs are about 4× longer than on v1 (about 2–2.5 h per temporal model on a T4).
 
 Read it as: each model's v2 result against its own v1 result, and `thrm` against `thrm_flat` / `tlstm` / `b3` within v2. If `thrm` gains from v2 and B3 doesn't, then data was holding the hierarchy back. If nothing gains, the limit is elsewhere: the 4 s horizon's inherent uncertainty, or the SkillCorner data (broadcast tracking, 35% of player targets masked) not matching the DFL validation match. Analyse with `HTF_DATA_ROOT` set to v2: `python3 -m analysis.hrm_analysis --run runs/colab_v2/cand_thrm_hrm_s0`.
 

@@ -254,3 +254,18 @@ The four trained candidates share one pattern: each gets to B3's level in fewer 
 **1. The recurrence is idle.** One HRM cycle does everything the 32-step, 4-segment loop does. The extra depth that defines HRM contributes nothing here.
 **2. The high level is a learned global summary, used mostly for the ball,** not a slow team-level module. Consistent with the history gain being on the ball.
 **3. Same pattern as `refine` (2026-12-08, preliminary), now on the main configuration.** The diagnosis in `analysis/plan.md` holds: the core iterates on one static snapshot, so the hierarchy has no timescales to separate. Next: the temporal HRM (fix 1 there).
+
+## 2026-12-08: temporal HRM `thrm` (seed 0, Colab T4, data v1) and its analysis
+
+`train("thrm")` in `candidate_architectures/colab.ipynb`, `runs/colab/cand_thrm_hrm_s0`, 670k parameters, about 86 s per epoch on a T4. Early stopping at epoch 39, best epoch 31. Analysis: `analysis/output/cand_thrm_hrm_s0/report.md` (B3 control `b3_s0_long`). `val`, metres.
+
+| | player ADE@1s / ADE@4s / FDE@4s | ball ADE@4s / FDE@4s |
+|---|---:|---:|
+| `thrm` | 0.35 / 2.01 / 4.56 | 8.25 / 15.65 |
+| B3 (3 seeds) | – / 1.85 / 4.37 | 7.90 / 15.52 |
+| HRM + history (seed 0, this Mac) | 0.25 / 1.87 / 4.41 | 7.58 / 14.96 |
+
+**1. Less accurate, and not from overfitting.** Its training loss plateaued near 2.2 m (B3 about 2.05). It is behind B3 at every epoch, and furthest behind at short range (0.35 m at 1 s against 0.25 m). Its low-level state also lost motion detail: current player speed is decodable with R² 0.85 from it, against 0.92 from B3's encoder. It had to rebuild every agent's motion from its state at every step.
+**2. The timescales separated, for the first time.** Between windows 1 s apart, z_H moves 0.40 of a random pair's distance and z_L 0.48 (HRM + history: 0.51 vs 0.43, the wrong way round). The model relies on z_H heavily: shuffled across windows, +1.60 m players, +3.95 m ball.
+**3. Still not specialised or local.** On team-level probes z_H is no better than pooled agents (transition AUC 0.84 vs 0.80 is the only edge). Low-level attention is uniform by distance (0.9× within 10 m), and the edge features are ignored (+0.003 m without them).
+**4. Next: v2.** `thrm2` / `thrm2_flat` / `tlstm2` start each step from damped velocity (as `kin`) and add a learned distance penalty to the low-level attention. `thrm_flat` was stopped after 4 epochs, since it shares v1's problems; it is not reported.
