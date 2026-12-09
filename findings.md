@@ -295,10 +295,25 @@ The four trained candidates share one pattern: each gets to B3's level in fewer 
 | | players ADE@4s | ball ADE@4s | ball FDE@4s |
 |---|---:|---:|---:|
 | `thrm2` v2, epoch 9 | 1.879 | 7.53 | 14.63 |
-| B3 v2 (T4) at epoch 9 / at its best (epoch 37) | 1.94 / 1.858 | 8.07 / 7.73 | – / 15.89 |
+| B3 v2 (T4) at epoch 9 / at its best (epoch 37) | 1.94 / 1.858 | 8.07 / 7.73 | not logged (corrected 2026-12-08: 15.89 was the v1 B3 run) |
 | `thrm2` v1 (final, epoch 21) | 1.95 | 7.96 | 15.39 |
 
 **1. The lowest ball error of any model so far, and ahead of B3 on the same data at the same epoch** on players too. Still improving at about 0.02 m per epoch on players. One seed, unfinished: provisional.
 **2. More data removed the overfitting.** Training loss 2.10 against `val` 2.13 (pooled), against a 0.3 m gap on v1. On v1, B3 gained nothing on players from v2 (it wasn't overfitting); `thrm2` was, and gains.
 **3. Analysis:** local low-level attention (2.2× the uniform share within 10 m); geometry matters (+0.05 m without it); heavy use of the high level (shuffled: +0.53 / +1.60 m); and the first team-level probe where z_H beats pooled agents (the defending team's displacement over 4 s, +0.044 R²). But z_H is no slower than z_L at this point (0.48 vs 0.46), unlike `thrm2` on v1 (0.42 vs 0.47).
 **4. Next:** finish `thrm2`, then `thrm2_flat` on v2 (does the separate timescale cause the gain?), compared with B3 v2 at a matched epoch.
+
+## 2026-12-08: `thrm2` on data v2 after 18 epochs (seed 0, still training)
+
+Second 60-minute session; best epoch 16 (2 epochs without improvement). Analysis updated in `analysis/output/cand_thrm2_hrm_s0_v2/report.md` (v2 data, no probe control). `val`, metres.
+
+| | players ADE@1s / ADE@4s / FDE@4s | ball ADE@4s / FDE@4s |
+|---|---:|---:|
+| `thrm2` v2, epoch 16 | 0.25 / 1.835 / 4.28 | 7.48 / 14.41 |
+| B3 v2, best (epoch 37) / at epoch 16 | – / 1.858 / – ; 1.97 at epoch 16 | 7.73 ; 7.99 at epoch 16 |
+| HRM + history v1 (3 seeds) | – / 1.86 ± 0.01 / – | 7.63 ± 0.06 / 14.99 ± 0.08 |
+
+**1. Best model so far on both.** Players 1.835 against B3 v2's best 1.858 (−0.023, about one seed std: a tie until 3 seeds), reached in 16 epochs against B3's 37. Ball 7.48 against 7.73 (−0.25 m, past the 0.2 m gate, one seed). Lowest ball reading: 7.28 m at epoch 14.
+**2. Overfitting is coming back, slowly.** Training loss against `val` (pooled): 2.10 / 2.13 at epoch 9, 1.99 / 2.09 at epoch 18. Expect early stopping within about 10 epochs.
+**3. Analysis:** low-level attention local (2.3× the uniform share within 10 m); high level used heavily (shuffled: +0.49 / +1.42 m); z_H now beats pooled agents on 2 of 9 team/ball probes (the defending team's displacement over 4 s, +0.055 R²; the ball's displacement over 4 s); but z_H is still no slower than z_L between windows (0.48 vs 0.45).
+**4. What it doesn't show yet:** whether the *separate timescales* cause the gain. That needs `thrm2_flat` on v2, and seeds 1–2.
