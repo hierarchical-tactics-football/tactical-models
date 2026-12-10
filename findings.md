@@ -317,3 +317,21 @@ Second 60-minute session; best epoch 16 (2 epochs without improvement). Analysis
 **2. Overfitting is coming back, slowly.** Training loss against `val` (pooled): 2.10 / 2.13 at epoch 9, 1.99 / 2.09 at epoch 18. Expect early stopping within about 10 epochs.
 **3. Analysis:** low-level attention local (2.3× the uniform share within 10 m); high level used heavily (shuffled: +0.49 / +1.42 m); z_H now beats pooled agents on 2 of 9 team/ball probes (the defending team's displacement over 4 s, +0.055 R²; the ball's displacement over 4 s); but z_H is still no slower than z_L between windows (0.48 vs 0.45).
 **4. What it doesn't show yet:** whether the *separate timescales* cause the gain. That needs `thrm2_flat` on v2, and seeds 1–2.
+
+## 2026-12-10: `thrm2_flat` on data v2: the separate timescale isn't what helps (seed 0)
+
+`train("thrm2_flat")` (teammate's Colab T4), `runs/colab_v2/cand_thrm2_flat_hrm_s0`, 29 epochs saved, best epoch 26. Analysis: `analysis/output/cand_thrm2_flat_hrm_s0_v2/report.md`. `val`, metres; one seed each. `thrm2` is the 18-epoch snapshot (not finished); `tlstm2` is from a teammate's live log (about 14 epochs, plateaued).
+
+| | players ADE@4s | ball ADE@4s |
+|---|---:|---:|
+| `thrm2` (high level every 1 s), best within 18 epochs | 1.835 | 7.48 |
+| `thrm2_flat` (high level every frame), best within 18 epochs | 1.858 | 7.25 |
+| `thrm2_flat`, best (epoch 26): also ball FDE@4s 14.44 | 1.836 | 7.29 |
+| `tlstm2` (LSTM core, same pipeline), about 14 epochs | 1.88 | 7.88 |
+| B3 v2, best (epoch 37) | 1.858 | 7.73 |
+
+**1. Separating the timescales doesn't help.** At a matched epoch, flat and hierarchical tie on players (1.858 vs 1.835, within noise), and flat is better on the ball (7.25 vs 7.48). At its best, flat reaches the same player error as `thrm2` (1.836).
+**2. The HRM-style core does help the ball, against an LSTM on the same pipeline:** 7.25–7.48 against about 7.88 for `tlstm2` and 7.73 for B3 v2. Both HRM variants share what the LSTM lacks: attention among agents at every step (local, 2.3–2.6× the uniform share within 10 m) and a global high-level state that every agent reads. Knockouts show both are used heavily.
+**3. The flat model's high level isn't slower or more team-specific either** (slowness 0.51 vs 0.47; 0 of 9 probes). In both variants, the high level works as a shared global summary, not as a slow planner.
+**4. Reading:** the gains come from the core stepping through time with agent interaction and a shared global state, plus the damped-velocity start and more data, not from HRM's fast/slow hierarchy. That matches the ARC-AGI re-analysis, which attributed HRM's gains to refinement rather than hierarchy.
+**Still needed:** `hrm_hist` on v2 (does the old HRM gain as much from v2 alone?), `thrm2` and `tlstm2` to completion, 3 seeds for the headline pair, and one final run on `test`.
