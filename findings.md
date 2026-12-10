@@ -331,7 +331,23 @@ Second 60-minute session; best epoch 16 (2 epochs without improvement). Analysis
 | B3 v2, best (epoch 37) | 1.858 | 7.73 |
 
 **1. Separating the timescales doesn't help.** At a matched epoch, flat and hierarchical tie on players (1.858 vs 1.835, within noise), and flat is better on the ball (7.25 vs 7.48). At its best, flat reaches the same player error as `thrm2` (1.836).
-**2. The HRM-style core does help the ball, against an LSTM on the same pipeline:** 7.25–7.48 against about 7.88 for `tlstm2` and 7.73 for B3 v2. Both HRM variants share what the LSTM lacks: attention among agents at every step (local, 2.3–2.6× the uniform share within 10 m) and a global high-level state that every agent reads. Knockouts show both are used heavily.
+**2. The HRM-style core does help the ball, against an LSTM on the same pipeline:** 7.25–7.48 against about 7.88 for `tlstm2` and 7.73 for B3 v2. *(Corrected below, same day: `tlstm2` finished at 7.55, so this gap is smaller.)* Both HRM variants share what the LSTM lacks: attention among agents at every step (local, 2.3–2.6× the uniform share within 10 m) and a global high-level state that every agent reads. Knockouts show both are used heavily.
 **3. The flat model's high level isn't slower or more team-specific either** (slowness 0.51 vs 0.47; 0 of 9 probes). In both variants, the high level works as a shared global summary, not as a slow planner.
 **4. Reading:** the gains come from the core stepping through time with agent interaction and a shared global state, plus the damped-velocity start and more data, not from HRM's fast/slow hierarchy. That matches the ARC-AGI re-analysis, which attributed HRM's gains to refinement rather than hierarchy.
 **Still needed:** `hrm_hist` on v2 (does the old HRM gain as much from v2 alone?), `thrm2` and `tlstm2` to completion, 3 seeds for the headline pair, and one final run on `test`.
+
+## 2026-12-10: `tlstm2` on data v2 (seed 0): the LSTM core nearly catches up
+
+`train("tlstm2")` (Colab T4), `runs/colab_v2/cand_tlstm2_lstm_s0`, 22 epochs saved, best epoch 20; 482k parameters (HRM variants 670k). It kept improving after the epoch-14 reading used above (1.88 / 7.88). `val`, metres; one seed each.
+
+| | best within 18 epochs | best overall | ball FDE@4s (best) |
+|---|---:|---:|---:|
+| `thrm2_flat` | 1.858 / 7.25 | 1.836 / 7.29 (ep 26) | 14.44 |
+| `thrm2` (stopped at 18) | 1.835 / 7.48 | – | 14.41 |
+| `tlstm2` | 1.855 / 7.62 | 1.839 / 7.55 (ep 20) | 14.70 |
+| B3 v2 | 1.91 / 7.88 | 1.858 / 7.73 (ep 37) | – |
+
+**1. Players: every temporal model ties** (1.836–1.839 at their best), and edges B3 v2 (1.858) by about one seed std.
+**2. Ball: the temporal pipeline helps, and the HRM core helps a little more.** LSTM 7.55 vs B3 7.73 (−0.18); flat HRM 7.29 vs LSTM 7.55 (−0.26, at the gate); hierarchical HRM 7.48 (−0.07 vs LSTM at its best so far). These are all one-seed gaps of 0.1–0.4 m, with ball seed noise of about ±0.1–0.3 m.
+**3. Revised reading:** most of the gain over B3 comes from the temporal design (the core steps through time; damped-velocity start; predicted frames re-encoded with their graph) and from data v2. The HRM modules add a small ball gain over an LSTM core, which needs 3 seeds to confirm. The fast/slow separation adds nothing (flat ≥ hierarchical).
+**Open:** `hrm_hist` on v2 (how much does the static HRM gain from data alone?), and seeds 1–2.
