@@ -351,3 +351,19 @@ Second 60-minute session; best epoch 16 (2 epochs without improvement). Analysis
 **2. Ball: the temporal pipeline helps, and the HRM core helps a little more.** LSTM 7.55 vs B3 7.73 (−0.18); flat HRM 7.29 vs LSTM 7.55 (−0.26, at the gate); hierarchical HRM 7.48 (−0.07 vs LSTM at its best so far). These are all one-seed gaps of 0.1–0.4 m, with ball seed noise of about ±0.1–0.3 m.
 **3. Revised reading:** most of the gain over B3 comes from the temporal design (the core steps through time; damped-velocity start; predicted frames re-encoded with their graph) and from data v2. The HRM modules add a small ball gain over an LSTM core, which needs 3 seeds to confirm. The fast/slow separation adds nothing (flat ≥ hierarchical).
 **Open:** `hrm_hist` on v2 (how much does the static HRM gain from data alone?), and seeds 1–2.
+
+## 2026-12-11: original HRM + history on data v2 (seed 0, 18 epochs, still improving)
+
+`train("hrm_hist")` (Colab T4, about 3.3 min per epoch), `runs/colab_v2/cand_hrm_hist_hrm_s0`; stopped by the session limit at epoch 18 while still improving (best at epoch 18). Analysis: `analysis/output/cand_hrm_hist_hrm_s0_v2/report.md`. `val`, metres; one seed each, best within 18 epochs.
+
+| model (data v2) | players ADE@4s | ball ADE@4s |
+|---|---:|---:|
+| `hrm_hist` (static HRM + history) | 1.841 | 7.42 |
+| `thrm2` (temporal HRM) | 1.835 | 7.48 |
+| `thrm2_flat` (temporal, flat) | 1.858 | 7.25 |
+| `tlstm2` (temporal LSTM) | 1.855 | 7.62 |
+| B3 | 1.91 | 7.88 |
+
+**1. With more data, the original HRM catches up with the temporal one.** At a matched epoch it ties `thrm2` (1.841 / 7.42 vs 1.835 / 7.48) and trails `thrm2_flat` on the ball by 0.17 m (under the gate). From v1 to v2 its ball error fell from 7.63 (3 seeds) to 7.42. So much of the gain attributed to the temporal design on 2026-12-10 came from the data.
+**2. Its hierarchy is still idle on v2:** one cycle matches the full loop (+0.001 / +0.02 m), segments 2+ don't help (+0.006 / +0.06), z_H is faster-changing than z_L (0.56 vs 0.45) and not specialised (0 of 9 probes). Attention is mildly local (1.5×).
+**3. Revised reading:** the robust result is that **HRM-family cores** (static or temporal: agent attention plus a shared global state) **beat B3 and the LSTM on the ball** with v2 data (7.25–7.48 vs 7.62–7.73), and tie on players. **Neither the recurrent loop nor the fast/slow separation is what helps**, in any variant we built. One seed each; seeds 1–2 decide.
