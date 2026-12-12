@@ -367,3 +367,39 @@ Second 60-minute session; best epoch 16 (2 epochs without improvement). Analysis
 **1. With more data, the original HRM catches up with the temporal one.** At a matched epoch it ties `thrm2` (1.841 / 7.42 vs 1.835 / 7.48) and trails `thrm2_flat` on the ball by 0.17 m (under the gate). From v1 to v2 its ball error fell from 7.63 (3 seeds) to 7.42. So much of the gain attributed to the temporal design on 2026-12-10 came from the data.
 **2. Its hierarchy is still idle on v2:** one cycle matches the full loop (+0.001 / +0.02 m), segments 2+ don't help (+0.006 / +0.06), z_H is faster-changing than z_L (0.56 vs 0.45) and not specialised (0 of 9 probes). Attention is mildly local (1.5×).
 **3. Revised reading:** the robust result is that **HRM-family cores** (static or temporal: agent attention plus a shared global state) **beat B3 and the LSTM on the ball** with v2 data (7.25–7.48 vs 7.62–7.73), and tie on players. **Neither the recurrent loop nor the fast/slow separation is what helps**, in any variant we built. One seed each; seeds 1–2 decide.
+
+## 2026-12-12: `thrm2` and `hrm_hist` on data v2, longer runs (seed 0)
+
+`runs/colab_v2/cand_thrm2_hrm_s0` (28 epochs, best 23; 5 epochs without improvement, so patience hadn't run out) and `runs/colab_v2/cand_hrm_hist_hrm_s0` (31 epochs, early stopping, best 23). These replace the 18-epoch snapshots above. Analyses re-run in `analysis/output/cand_thrm2_hrm_s0_v2/` and `cand_hrm_hist_hrm_s0_v2/`. `val`, metres, one seed each.
+
+| model (data v2, seed 0) | epochs (best) | best within 22 epochs | best overall | ball FDE@4s (best) |
+|---|---:|---:|---:|---:|
+| `thrm2` | 28 (23) | 1.829 / 7.26 | **1.819 / 7.23** | 14.15 |
+| `hrm_hist` | 31 (23) | 1.841 / 7.33 | 1.830 / 7.40 | 14.59 |
+| `thrm2_flat` | 29 (26) | 1.840 / 7.35 | 1.836 / 7.29 | 14.44 |
+| `tlstm2` | 22 (20) | 1.839 / 7.55 | 1.839 / 7.55 | 14.70 |
+| B3 | – (37) | – | 1.858 / 7.73 | – |
+
+**1. `thrm2` now has the lowest error on both, but players are still a tie.** The four temporal/HRM models span 0.020 m on players, which is seed noise.
+**2. The ball ranking holds:** HRM-family cores 7.23–7.40, LSTM 7.55, B3 7.73. `thrm2` vs B3 (−0.50) passes the 0.2 m gate; `thrm2` vs `tlstm2` (−0.32, or −0.29 within 22 epochs) does too, but is about the size of the largest ball seed noise.
+**3. `thrm2` vs `thrm2_flat` is still undecided** (−0.017 / −0.06 at their best). The earlier flat advantage on the ball at 18 epochs has gone. There is no evidence that separate timescales help.
+**4. The hierarchy diagnosis is unchanged.** `hrm_hist`: segments 2+ add nothing (−0.001 / +0.03 m when removed). `thrm2`: z_H is relied on (shuffled: +0.56 / +1.59 m) but is no slower than z_L (0.48 vs 0.45) and beats pooled agents on only 1 of 9 probes.
+
+## 2026-12-12: 10 s of history (data v3): `thrm2` gains nothing (seed 0)
+
+`train("thrm2")` with `DATA_VERSION = 3`, `runs/colab_v3/cand_thrm2_hrm_s0` (zip named `cand_thrm3_hrm_s0`; it is the `thrm2` model), 23 epochs, best 20, so patience hadn't run out. Analysis: `analysis/output/cand_thrm2_hrm_s0_v3/`.
+
+Its own `val` gives 1.808 / 7.27, which looks better than v2's 1.819 / 7.23 on players. **That comparison is invalid:** v3's `val` keeps 1,597 of v2's 2,022 windows, and they are easier. All models on the same 1,597 forecast windows (best checkpoints, metres):
+
+| | players ADE@4s | ball ADE@4s |
+|---|---:|---:|
+| `thrm2`, 4 s history (v2) | **1.775** | **7.11** |
+| `hrm_hist` (v2) | 1.788 | 7.26 |
+| `thrm2_flat` (v2) | 1.795 | 7.13 |
+| `tlstm2` (v2) | 1.795 | 7.44 |
+| `thrm2`, 10 s history (v3) | 1.808 | 7.27 |
+
+**1. 10 s of history is not better, and slightly worse:** +0.033 m players (95% bootstrap interval over blocks of windows: 0.018 to 0.049), +0.16 m ball (0.00 to 0.31). The intervals cover window sampling within one match, not seeds; the gaps are below our gates (0.04 / 0.2 m), so read this as "no gain", not "10 s hurts".
+**2. Confounded:** v3 has 23% fewer training windows (38,281 vs 49,410) and this run has fewer epochs (23 vs 28). Training v2 on only the v3-matched windows would separate history length from data size.
+**3. More history did not create a slow level.** z_H is still no slower than z_L (0.46 vs 0.45) and beats pooled agents on 2 of 9 probes by at most 0.029. The model leans on z_H more (shuffled: +0.96 / +2.03 m, against +0.56 / +1.59), so z_H carries more window-specific state, but that doesn't improve the forecast.
+**4. Decision: keep v2 for the paper.** For future work, a longer window alone is not the lever. Next candidates: a target that needs slow information (phase or possession supervision on z_H, or a 6–8 s forecast), and keeping the short-history windows by padding with `mask_obs` so that longer history doesn't cost training data.
