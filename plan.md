@@ -68,6 +68,7 @@ These belong to later weeks or other repos. Don't start them here yet: carry-ove
 AdamW, lr 3e-4, batch 64, ≤ 60 epochs with early stopping on `val`, d = 128, y-reflection augmentation on train (`augment=True`), 3 seeds for reported numbers.
 
 ## Changelog
+- **2026-12-14**: `thrm2_flat` v2 seeds 1–2: 1.821 / 7.22 and 1.819 / 7.19 m; 3-seed mean 1.825 ± 0.009 / 7.23 ± 0.05 m.
 - **2026-12-11**: `hrm_hist` v2 (18 epochs, still improving): 1.841 / 7.42 m, ties temporal HRM; HRM-family cores beat B3/LSTM on the ball; hierarchy idle in all variants. Seeds next.
 - **2026-12-10**: `tlstm2` v2: 1.839 / 7.55 m; the temporal design carries most of the gain over B3; HRM modules add a small ball gain over LSTM (needs seeds).
 - **2026-12-10**: `thrm2_flat` v2: 1.836 / 7.29 m, ties `thrm2` on players and is better on the ball: the separate timescale doesn't help; the interacting temporal core does (vs `tlstm2` about 1.88 / 7.88).

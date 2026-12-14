@@ -403,3 +403,18 @@ Its own `val` gives 1.808 / 7.27, which looks better than v2's 1.819 / 7.23 on p
 **2. Confounded:** v3 has 23% fewer training windows (38,281 vs 49,410) and this run has fewer epochs (23 vs 28). Training v2 on only the v3-matched windows would separate history length from data size.
 **3. More history did not create a slow level.** z_H is still no slower than z_L (0.46 vs 0.45) and beats pooled agents on 2 of 9 probes by at most 0.029. The model leans on z_H more (shuffled: +0.96 / +2.03 m, against +0.56 / +1.59), so z_H carries more window-specific state, but that doesn't improve the forecast.
 **4. Decision: keep v2 for the paper.** For future work, a longer window alone is not the lever. Next candidates: a target that needs slow information (phase or possession supervision on z_H, or a 6–8 s forecast), and keeping the short-history windows by padding with `mask_obs` so that longer history doesn't cost training data.
+
+## 2026-12-14: `thrm2_flat` on data v2, seeds 1 and 2
+
+`train("thrm2_flat")` (Inayah's Colab T4), `runs/colab_v2/cand_thrm2_flat_hrm_s1` and `_s2`, data v2. Best epoch by `val` players ADE@4s. `val`, metres. No analysis report for these seeds (the checkpoints are in Inayah's Drive).
+
+| seed | epochs saved | best epoch | players ADE@4s | ball ADE@4s | ball FDE@4s |
+|---|---:|---:|---:|---:|---:|
+| 0 | 29 | 26 | 1.836 | 7.29 | 14.44 |
+| 1 | 39 | 31 | 1.821 | 7.22 | 14.31 |
+| 2 | 40 | 32 | 1.819 | 7.19 | 14.22 |
+| mean ± sd | | | 1.825 ± 0.009 | 7.23 ± 0.05 | 14.32 ± 0.11 |
+
+**1. Seed spread is small:** 0.017 m on players and 0.10 m on ball, in line with the noise we assumed (~0.02 / ~0.1 m). The seed-0 result holds.
+**2. Seeds 1–2 trained longer** (best at epochs 31–32 against 26) and reach slightly lower errors (29 epochs saved for seed 0).
+**Still needed:** seeds 1–2 of `thrm2` for the headline pair.
