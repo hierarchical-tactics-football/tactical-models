@@ -167,10 +167,10 @@ Yes, given the problem. Over 4 s the error is 1.7 m for players on a 105 m pitch
 |---|---|
 | Rayyan Aamir | Data pipeline integration and expansion (Metrica and SkillCorner loaders, the velocity fix, 10 s history); graph encoder, graph-only and LSTM baselines; candidate architectures, including the temporal HRM and its controls; HRM analysis; forecast visualizer; Colab training tools; report |
 | Inayah Dhaliwal | HRM core training and refinement options (one-step gradient, test-time segments), the HRM history input, three-seed baseline study; Colab training runs |
-| Yash (Sahib) Sethi | Original DFL data extraction code ([data-pipeline](https://github.com/hierarchical-tactics-football/data-pipeline)); architecture search runs ([nas/](nas/)) |
+| Yash (Sahib) Sethi | Original DFL data extraction code ([data-pipeline](https://github.com/hierarchical-tactics-football/data-pipeline)); architecture search on a U of T lab GPU ([nas/](nas/)): three search stages (88 configurations) and a 27-run fresh-seed confirmation; 5 of the final seeds on the lab GPU (`thrm2` s2, `hrm_hist` s1–2, `tlstm2` s1–2) |
 | Jaejo Antony Manjila | |
 
-The whole team trained the final seeds on Colab and wrote the report.
+The whole team trained the final seeds on Colab and Lab GPU and wrote the report.
 
 ## Using the code
 
