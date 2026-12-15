@@ -437,3 +437,33 @@ Seed 0 of `thrm2` (5 epochs without improvement) and `thrm2_flat` (3) were cut b
 **3. The ball gain over the LSTM now holds across 5 HRM runs:** every temporal HRM seed (7.19–7.33) is below `tlstm2` (7.55), by 0.22–0.36 m. **Caveat:** `tlstm2` is still one seed, and its run was cut by the session limit only 2 epochs after its best, so it may be under-trained. `tlstm2` seeds 1–2, run to early stopping, are now the comparison that matters most.
 **4. Players: still a tie** (1.819–1.836 across HRM seeds, LSTM 1.839).
 **5. The diagnosis replicates across seeds.** In all five temporal runs z_H is no slower than z_L (0.47–0.49 vs 0.45–0.46), beats pooled agents on at most 1 of 9 probes, and is heavily used (shuffled: +0.56 / +1.42 m for `thrm2` s1; +2.7–3.1 / +3.3–3.4 m for flat s1–2). Low-level attention stays local (1.9–2.4× uniform within 10 m), and match context costs +0.01–0.03 / +0.15–0.27 m when removed.
+
+## 2026-12-15: all v2 seeds except B3 1–2: the LSTM wins on players once trained long enough
+
+New: `thrm2` s2, `tlstm2` s1–2, `hrm_hist` s1–2 (`runs/colab_v2/`). Analysis of `thrm2` s2: `analysis/output/cand_thrm2_hrm_s2_v2/`. `val`, metres, player / ball ADE@4s at the best player epoch.
+
+| model | seed 0 | seed 1 | seed 2 | mean ± std | best epochs |
+|---|---|---|---|---|---|
+| `thrm2` | 1.819 / 7.23 | 1.827 / 7.33 | 1.818 / 7.33 | 1.822 ± 0.005 / 7.30 ± 0.06 | 23, 19, 29 |
+| `thrm2_flat` | 1.836 / 7.29 † | 1.821 / 7.22 | 1.819 / 7.19 | 1.825 ± 0.010 / 7.23 ± 0.05 | 26, 31, 32 |
+| `hrm_hist` | 1.830 / 7.40 | 1.817 / 7.44 † | 1.835 / 7.52 † | 1.827 ± 0.009 / 7.45 ± 0.06 | 23, 27, 28 |
+| `tlstm2` | 1.839 / 7.55 † | **1.789** / 7.62 | 1.807 / 7.75 ‡ | 1.812 ± 0.025 / 7.64 ± 0.10 | 20, 43, 53 |
+
+† cut by the session limit before early stopping (`thrm2_flat` s0: 3 epochs without improvement; `hrm_hist` s1: 5; `hrm_hist` s2: 0, still improving; `tlstm2` s0: 2, at epoch 22). ‡ reached the 60-epoch cap (7 without improvement).
+
+Paired bootstrap over the 80 `val` sequences, forecasts averaged over each model's 3 seeds (difference, 95% interval):
+
+| | players | ball |
+|---|---|---|
+| `thrm2` − `tlstm2` | +0.010 (−0.002, +0.021) | **−0.34 (−0.54, −0.18)** |
+| `thrm2` − `tlstm2` (LSTM seeds 1–2, which finished) | **+0.024 (+0.012, +0.034)** | **−0.38 (−0.62, −0.20)** |
+| `thrm2_flat` − `tlstm2` | +0.014 (+0.001, +0.027) | **−0.40 (−0.62, −0.22)** |
+| `hrm_hist` − `tlstm2` | +0.016 (+0.003, +0.030) | −0.18 (−0.47, +0.04) |
+| `thrm2` − `thrm2_flat` | −0.004 (−0.014, +0.006) | +0.06 (−0.04, +0.16) |
+
+**1. Changed: players are no longer a tie.** Trained to convergence, the LSTM is about 1% better on players. Its two finished seeds (1.789, 1.807) beat every HRM run (1.817–1.836). The gap is largest at short range: ADE@1s 0.230 against 0.248–0.250 for the HRMs, shrinking to about 0.01–0.02 m at 4 s.
+**2. Strengthened: the ball gain is real.** All six temporal and single-rate HRM runs (7.19–7.33) beat all three LSTM runs (7.55–7.75), at every horizon and in both phases (transition −0.21, settled −0.46 m for `thrm2`). Even at its lowest ball epoch, the LSTM reaches only 7.46. The static `hrm_hist`'s ball gain is not significant (two of its seeds are unfinished).
+**3. The LSTM converges much more slowly:** best epochs 43–53, against 19–32 for the temporal HRMs. At 20 epochs the HRMs lead on both; the LSTM overtakes them on players after about 35–40 epochs. The earlier "tie" came from an LSTM run cut at epoch 22.
+**4. Unchanged: the hierarchy speeds up training but not the final result.** `thrm2` vs `thrm2_flat` is a tie at the end, and within 20–27 epochs `thrm2` leads on players in every seed pairing (by 0.015–0.020 m). The `thrm2` s2 analysis matches the others: z_H 0.48 vs z_L 0.44 (no slower), 0 of 9 probes, shuffled z_H +0.49 / +1.43 m.
+**5. Reading:** a trade-off. A per-agent LSTM models each player's own motion best; agent attention plus a shared state in the HRM core models the ball, which depends on everyone. Match context (only the HRM gets it) still accounts for up to half of the ball gap. An LSTM with context would settle that.
+**To finish:** resume `tlstm2` s0 (most important: it is far from converged), `hrm_hist` s1–2, `thrm2_flat` s0, then B3 seeds 1–2 and one final `test` run.
