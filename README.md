@@ -2,9 +2,9 @@
 
 **A graph neural network with a Hierarchical Reasoning Model (HRM) core that forecasts the next 4 s of play (22 players and the ball) from 4 s of soccer tracking data.** CSC413 course project, University of Toronto.
 
-![Temporal HRM, temporal LSTM and constant-velocity forecasts on a test window](docs/figures/test_transition.gif)
+![Temporal HRM, temporal LSTM and constant-velocity forecasts on a settled test window](docs/figures/test_settled.gif)
 
-*A hard test window (a transition), animated at real time: 4 s observed, then the true next 4 s (filled dots, solid paths) against each model's forecast (hollow markers, dashed paths). Blue: team in possession, attacking right. Orange: opponents. Black: ball.*
+*A test window in settled play, animated at real time: 4 s observed, then the true next 4 s (filled dots, solid paths) against each model's forecast (hollow markers, dashed paths). Blue: team in possession, attacking right. Orange: opponents. Black: ball. The window is a better-than-typical case, picked by a fixed rule: the 25th percentile of the temporal HRM's ball error among settled test windows in which the ball travels at least 15 m. The HRM follows the pass (ADE: ball 3.5 m, players 1.4 m); the LSTM (ball 9.0 m) and constant velocity (9.1 m) miss it. A typical failure is [example (b) below](#examples-on-the-test-set).*
 
 ## Introduction
 
