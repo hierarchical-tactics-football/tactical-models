@@ -226,3 +226,244 @@ Read-only checks on 2,500 random `train` windows (errors are ADE@4s in metres); 
 ## 2026-12-06: candidate architectures so far
 
 The four trained candidates share one pattern: each gets to B3's level in fewer epochs, and the early lead shrinks by the end. None clears the gate against fully trained B3, and none beats HRM + history on the ball. `st` (most capacity) overfits most. The likely limit is the 5 training matches, not the architecture. The one consistent direction is `kin` (physics anchor, better on every metric by a margin within noise); it needs seeds 1–2 before it can be claimed.
+
+## 2026-12-08: is HRM used as a hierarchy? (analysis of `refine`, preliminary)
+
+`python3 -m analysis.hrm_analysis --run runs/cand_refine_hrm_s0 --control runs/b3_s0_long`. Full report in `analysis/output/cand_refine_hrm_s0/report.md`; method and action plan in `analysis/plan.md`. One checkpoint (HRM + history with forecast feedback, 25 epochs); the main HRM runs still need the same analysis. `val`, metres.
+
+**1. The high level is used, as a global summary, not as a team-level planner.** Giving each window another window's z_H costs +0.40 m (players) and +2.11 m (ball). But z_H carries no more team-level information than averaging the agent states (8 probes, within ±0.02 R²), except a slight edge on detecting transitions (AUC 0.84 vs 0.80). And it changes as much between windows 1 s apart as the low level does (0.32 vs 0.35 of a random pair's distance).
+**2. The low level passes messages, but not locally.** Removing interaction in the core costs +0.27 / +1.35 m. Its attention is close to uniform by distance (agents within 10 m get 0.9× the uniform share), and removing the edge features changes nothing (+0.004 m).
+**3. Refinement does no work.** Segments 2–4 move the forecast 2–5 cm and leave its error unchanged; the states converge (z_L under 1% change per step by the end).
+**4. Reading:** HRM is working as a set transformer with a global token, which explains why it ties networks of its size. The likely cause is design, not tuning: the core iterates on one static snapshot, so "fast" and "slow" are iteration counts, not timescales of play. Action plan: `analysis/plan.md` (main fix: a core that steps through time, low level per frame, high level per second).
+
+## 2026-12-08: HRM + history retrained (seed 0) and analysed: the hierarchy isn't used as one
+
+`python3 htf/train.py --core hrm --history --seed 0 --epochs 60 --patience 8 --out runs/hrmhist_s0_full` (MPS, about 2.1 min per epoch): early stopping at epoch 30, best epoch 22. Player ADE@4s 1.87, ball 7.58, ball FDE@4s 14.96 m. That reproduces Inayah's 3-seed result (1.86 ± 0.01 / 7.63 ± 0.06 / 14.99 ± 0.08), so this checkpoint stands in for the main HRM model. Analysis: `analysis/output/hrmhist_s0_full/report.md` (B3 control: `b3_s0_long`, 19 epochs; it only affects the probe comparison).
+
+| check | result |
+|---|---|
+| one cycle only (4 low-level steps, 1 high-level update, 1 segment of 4) | **no loss**: −0.002 m players, −0.02 m ball |
+| segments 2–4 removed | +0.002 / +0.03 m; forecast moves 24, 8, 3 cm between segments |
+| high level shuffled across windows | +0.13 m players, **+1.02 m ball** |
+| core message passing removed | +0.36 / +1.81 m |
+| edge features / context / history removed | +0.008 / +0.01 m; +0.01 / +0.15 m; +0.03 / +0.20 m |
+| slowness (lower = slower) | z_H 0.51, z_L 0.43, encoder 0.31: **the "slow" state is the fastest-changing** |
+| team-level probes | z_H no better than averaging agents, and worse on team spread (0.67–0.68 vs 0.76–0.84); transition AUC 0.83 vs 0.80 |
+| low-level attention within 10 m | 1.3× the uniform share (mildly local) |
+
+**1. The recurrence is idle.** One HRM cycle does everything the 32-step, 4-segment loop does. The extra depth that defines HRM contributes nothing here.
+**2. The high level is a learned global summary, used mostly for the ball,** not a slow team-level module. Consistent with the history gain being on the ball.
+**3. Same pattern as `refine` (2026-12-08, preliminary), now on the main configuration.** The diagnosis in `analysis/plan.md` holds: the core iterates on one static snapshot, so the hierarchy has no timescales to separate. Next: the temporal HRM (fix 1 there).
+
+## 2026-12-08: temporal HRM `thrm` (seed 0, Colab T4, data v1) and its analysis
+
+`train("thrm")` in `candidate_architectures/colab.ipynb`, `runs/colab/cand_thrm_hrm_s0`, 670k parameters, about 86 s per epoch on a T4. Early stopping at epoch 39, best epoch 31. Analysis: `analysis/output/cand_thrm_hrm_s0/report.md` (B3 control `b3_s0_long`). `val`, metres.
+
+| | player ADE@1s / ADE@4s / FDE@4s | ball ADE@4s / FDE@4s |
+|---|---:|---:|
+| `thrm` | 0.35 / 2.01 / 4.56 | 8.25 / 15.65 |
+| B3 (3 seeds) | – / 1.85 / 4.37 | 7.90 / 15.52 |
+| HRM + history (seed 0, this Mac) | 0.25 / 1.87 / 4.41 | 7.58 / 14.96 |
+
+**1. Less accurate, and not from overfitting.** Its training loss plateaued near 2.2 m (B3 about 2.05). It is behind B3 at every epoch, and furthest behind at short range (0.35 m at 1 s against 0.25 m). Its low-level state also lost motion detail: current player speed is decodable with R² 0.85 from it, against 0.92 from B3's encoder. It had to rebuild every agent's motion from its state at every step.
+**2. The timescales separated, for the first time.** Between windows 1 s apart, z_H moves 0.40 of a random pair's distance and z_L 0.48 (HRM + history: 0.51 vs 0.43, the wrong way round). The model relies on z_H heavily: shuffled across windows, +1.60 m players, +3.95 m ball.
+**3. Still not specialised or local.** On team-level probes z_H is no better than pooled agents (transition AUC 0.84 vs 0.80 is the only edge). Low-level attention is uniform by distance (0.9× within 10 m), and the edge features are ignored (+0.003 m without them).
+**4. Next: v2.** `thrm2` / `thrm2_flat` / `tlstm2` start each step from damped velocity (as `kin`) and add a learned distance penalty to the low-level attention. `thrm_flat` was stopped after 4 epochs, since it shares v1's problems; it is not reported.
+
+## 2026-12-08: temporal HRM v2 `thrm2` (seed 0, Colab T4, data v1) and its analysis
+
+`train("thrm2")`, `runs/colab/cand_thrm2_hrm_s0`, about 89 s per epoch on a T4. Early stopping at epoch 29, best epoch 21. Analysis: `analysis/output/cand_thrm2_hrm_s0/report.md`. `val`, metres.
+
+| | `thrm` | `thrm2` | B3 (3 seeds) | HRM + history |
+|---|---:|---:|---:|---:|
+| player ADE@1s / ADE@4s / FDE@4s | 0.35 / 2.01 / 4.56 | 0.29 / 1.95 / 4.48 | – / 1.85 / 4.37 | 0.25 / 1.87 / 4.41 |
+| ball ADE@4s / FDE@4s | 8.25 / 15.65 | 7.96 / 15.39 | 7.90 / 15.52 | 7.58 / 14.96 |
+| attention within 10 m (× uniform) | 0.9× | 1.8× | | 1.3× |
+| geometry removed (edge bias + distance prior) | +0.003 / +0.01 | +0.07 / +0.17 | | +0.01 / +0.01 |
+| slowness z_H vs z_L (lower = slower) | 0.40 vs 0.48 | 0.42 vs 0.47 | | 0.51 vs 0.43 |
+| team probes where z_H beats pooled agents | 1 of 9 | 0 of 9 | | 1 of 9 |
+
+**1. The fixes did what they targeted.** The damped-velocity start cut the 1 s error (0.35 → 0.29 m), and the distance prior made the low level local (1.8× the uniform share within 10 m) and made geometry matter. The high level stayed slower than the low level.
+**2. Still behind B3 on players (1.95 vs 1.85 m), level on the ball (7.96 vs 7.90), behind HRM + history.**
+**3. It now overfits.** Training loss 1.92 m against about 2.22 m on `val` at the end; `val` stopped improving after epoch 21. `thrm` underfit; v2 fixed learning, and the 5 training matches are now the limit. That makes data v2 (4× the training windows) the right next test. B3 gained nothing on players from v2, but B3 wasn't overfitting.
+**4. Not specialised.** The high level carries no team-level information beyond averaging the agents (0 of 9 probes), though the model relies on it (shuffled: +0.71 / +1.68 m).
+
+## 2026-12-08: `thrm2` on data v2, first 9 epochs (seed 0, Colab T4, still training)
+
+`train("thrm2")` with `DATA_VERSION = 2`, `runs/colab_v2/cand_thrm2_hrm_s0` (snapshot after a 60-minute session; about 6.2 min per epoch). Analysis with `HTF_DATA_ROOT` = v2, no probe control: `analysis/output/cand_thrm2_hrm_s0_v2/report.md`. `val` (the same windows as v1; velocities now past-only), metres.
+
+| | players ADE@4s | ball ADE@4s | ball FDE@4s |
+|---|---:|---:|---:|
+| `thrm2` v2, epoch 9 | 1.879 | 7.53 | 14.63 |
+| B3 v2 (T4) at epoch 9 / at its best (epoch 37) | 1.94 / 1.858 | 8.07 / 7.73 | not logged (corrected 2026-12-08: 15.89 was the v1 B3 run) |
+| `thrm2` v1 (final, epoch 21) | 1.95 | 7.96 | 15.39 |
+
+**1. The lowest ball error of any model so far, and ahead of B3 on the same data at the same epoch** on players too. Still improving at about 0.02 m per epoch on players. One seed, unfinished: provisional.
+**2. More data removed the overfitting.** Training loss 2.10 against `val` 2.13 (pooled), against a 0.3 m gap on v1. On v1, B3 gained nothing on players from v2 (it wasn't overfitting); `thrm2` was, and gains.
+**3. Analysis:** local low-level attention (2.2× the uniform share within 10 m); geometry matters (+0.05 m without it); heavy use of the high level (shuffled: +0.53 / +1.60 m); and the first team-level probe where z_H beats pooled agents (the defending team's displacement over 4 s, +0.044 R²). But z_H is no slower than z_L at this point (0.48 vs 0.46), unlike `thrm2` on v1 (0.42 vs 0.47).
+**4. Next:** finish `thrm2`, then `thrm2_flat` on v2 (does the separate timescale cause the gain?), compared with B3 v2 at a matched epoch.
+
+## 2026-12-08: `thrm2` on data v2 after 18 epochs (seed 0, still training)
+
+Second 60-minute session; best epoch 16 (2 epochs without improvement). Analysis updated in `analysis/output/cand_thrm2_hrm_s0_v2/report.md` (v2 data, no probe control). `val`, metres.
+
+| | players ADE@1s / ADE@4s / FDE@4s | ball ADE@4s / FDE@4s |
+|---|---:|---:|
+| `thrm2` v2, epoch 16 | 0.25 / 1.835 / 4.28 | 7.48 / 14.41 |
+| B3 v2, best (epoch 37) / at epoch 16 | – / 1.858 / – ; 1.97 at epoch 16 | 7.73 ; 7.99 at epoch 16 |
+| HRM + history v1 (3 seeds) | – / 1.86 ± 0.01 / – | 7.63 ± 0.06 / 14.99 ± 0.08 |
+
+**1. Best model so far on both.** Players 1.835 against B3 v2's best 1.858 (−0.023, about one seed std: a tie until 3 seeds), reached in 16 epochs against B3's 37. Ball 7.48 against 7.73 (−0.25 m, past the 0.2 m gate, one seed). Lowest ball reading: 7.28 m at epoch 14.
+**2. Overfitting is coming back, slowly.** Training loss against `val` (pooled): 2.10 / 2.13 at epoch 9, 1.99 / 2.09 at epoch 18. Expect early stopping within about 10 epochs.
+**3. Analysis:** low-level attention local (2.3× the uniform share within 10 m); high level used heavily (shuffled: +0.49 / +1.42 m); z_H now beats pooled agents on 2 of 9 team/ball probes (the defending team's displacement over 4 s, +0.055 R²; the ball's displacement over 4 s); but z_H is still no slower than z_L between windows (0.48 vs 0.45).
+**4. What it doesn't show yet:** whether the *separate timescales* cause the gain. That needs `thrm2_flat` on v2, and seeds 1–2.
+
+## 2026-12-10: `thrm2_flat` on data v2: the separate timescale isn't what helps (seed 0)
+
+`train("thrm2_flat")` (teammate's Colab T4), `runs/colab_v2/cand_thrm2_flat_hrm_s0`, 29 epochs saved, best epoch 26. Analysis: `analysis/output/cand_thrm2_flat_hrm_s0_v2/report.md`. `val`, metres; one seed each. `thrm2` is the 18-epoch snapshot (not finished); `tlstm2` is from a teammate's live log (about 14 epochs, plateaued).
+
+| | players ADE@4s | ball ADE@4s |
+|---|---:|---:|
+| `thrm2` (high level every 1 s), best within 18 epochs | 1.835 | 7.48 |
+| `thrm2_flat` (high level every frame), best within 18 epochs | 1.858 | 7.25 |
+| `thrm2_flat`, best (epoch 26): also ball FDE@4s 14.44 | 1.836 | 7.29 |
+| `tlstm2` (LSTM core, same pipeline), about 14 epochs | 1.88 | 7.88 |
+| B3 v2, best (epoch 37) | 1.858 | 7.73 |
+
+**1. Separating the timescales doesn't help.** At a matched epoch, flat and hierarchical tie on players (1.858 vs 1.835, within noise), and flat is better on the ball (7.25 vs 7.48). At its best, flat reaches the same player error as `thrm2` (1.836).
+**2. The HRM-style core does help the ball, against an LSTM on the same pipeline:** 7.25–7.48 against about 7.88 for `tlstm2` and 7.73 for B3 v2. *(Corrected below, same day: `tlstm2` finished at 7.55, so this gap is smaller.)* Both HRM variants share what the LSTM lacks: attention among agents at every step (local, 2.3–2.6× the uniform share within 10 m) and a global high-level state that every agent reads. Knockouts show both are used heavily.
+**3. The flat model's high level isn't slower or more team-specific either** (slowness 0.51 vs 0.47; 0 of 9 probes). In both variants, the high level works as a shared global summary, not as a slow planner.
+**4. Reading:** the gains come from the core stepping through time with agent interaction and a shared global state, plus the damped-velocity start and more data, not from HRM's fast/slow hierarchy. That matches the ARC-AGI re-analysis, which attributed HRM's gains to refinement rather than hierarchy.
+**Still needed:** `hrm_hist` on v2 (does the old HRM gain as much from v2 alone?), `thrm2` and `tlstm2` to completion, 3 seeds for the headline pair, and one final run on `test`.
+
+## 2026-12-10: `tlstm2` on data v2 (seed 0): the LSTM core nearly catches up
+
+`train("tlstm2")` (Colab T4), `runs/colab_v2/cand_tlstm2_lstm_s0`, 22 epochs saved, best epoch 20; 482k parameters (HRM variants 670k). It kept improving after the epoch-14 reading used above (1.88 / 7.88). `val`, metres; one seed each.
+
+| | best within 18 epochs | best overall | ball FDE@4s (best) |
+|---|---:|---:|---:|
+| `thrm2_flat` | 1.858 / 7.25 | 1.836 / 7.29 (ep 26) | 14.44 |
+| `thrm2` (stopped at 18) | 1.835 / 7.48 | – | 14.41 |
+| `tlstm2` | 1.855 / 7.62 | 1.839 / 7.55 (ep 20) | 14.70 |
+| B3 v2 | 1.91 / 7.88 | 1.858 / 7.73 (ep 37) | – |
+
+**1. Players: every temporal model ties** (1.836–1.839 at their best), and edges B3 v2 (1.858) by about one seed std.
+**2. Ball: the temporal pipeline helps, and the HRM core helps a little more.** LSTM 7.55 vs B3 7.73 (−0.18); flat HRM 7.29 vs LSTM 7.55 (−0.26, at the gate); hierarchical HRM 7.48 (−0.07 vs LSTM at its best so far). These are all one-seed gaps of 0.1–0.4 m, with ball seed noise of about ±0.1–0.3 m.
+**3. Revised reading:** most of the gain over B3 comes from the temporal design (the core steps through time; damped-velocity start; predicted frames re-encoded with their graph) and from data v2. The HRM modules add a small ball gain over an LSTM core, which needs 3 seeds to confirm. The fast/slow separation adds nothing (flat ≥ hierarchical).
+**Open:** `hrm_hist` on v2 (how much does the static HRM gain from data alone?), and seeds 1–2.
+
+## 2026-12-11: original HRM + history on data v2 (seed 0, 18 epochs, still improving)
+
+`train("hrm_hist")` (Colab T4, about 3.3 min per epoch), `runs/colab_v2/cand_hrm_hist_hrm_s0`; stopped by the session limit at epoch 18 while still improving (best at epoch 18). Analysis: `analysis/output/cand_hrm_hist_hrm_s0_v2/report.md`. `val`, metres; one seed each, best within 18 epochs.
+
+| model (data v2) | players ADE@4s | ball ADE@4s |
+|---|---:|---:|
+| `hrm_hist` (static HRM + history) | 1.841 | 7.42 |
+| `thrm2` (temporal HRM) | 1.835 | 7.48 |
+| `thrm2_flat` (temporal, flat) | 1.858 | 7.25 |
+| `tlstm2` (temporal LSTM) | 1.855 | 7.62 |
+| B3 | 1.91 | 7.88 |
+
+**1. With more data, the original HRM catches up with the temporal one.** At a matched epoch it ties `thrm2` (1.841 / 7.42 vs 1.835 / 7.48) and trails `thrm2_flat` on the ball by 0.17 m (under the gate). From v1 to v2 its ball error fell from 7.63 (3 seeds) to 7.42. So much of the gain attributed to the temporal design on 2026-12-10 came from the data.
+**2. Its hierarchy is still idle on v2:** one cycle matches the full loop (+0.001 / +0.02 m), segments 2+ don't help (+0.006 / +0.06), z_H is faster-changing than z_L (0.56 vs 0.45) and not specialised (0 of 9 probes). Attention is mildly local (1.5×).
+**3. Revised reading:** the robust result is that **HRM-family cores** (static or temporal: agent attention plus a shared global state) **beat B3 and the LSTM on the ball** with v2 data (7.25–7.48 vs 7.62–7.73), and tie on players. **Neither the recurrent loop nor the fast/slow separation is what helps**, in any variant we built. One seed each; seeds 1–2 decide.
+
+## 2026-12-12: `thrm2` and `hrm_hist` on data v2, longer runs (seed 0)
+
+`runs/colab_v2/cand_thrm2_hrm_s0` (28 epochs, best 23; 5 epochs without improvement, so patience hadn't run out) and `runs/colab_v2/cand_hrm_hist_hrm_s0` (31 epochs, early stopping, best 23). These replace the 18-epoch snapshots above. Analyses re-run in `analysis/output/cand_thrm2_hrm_s0_v2/` and `cand_hrm_hist_hrm_s0_v2/`. `val`, metres, one seed each.
+
+| model (data v2, seed 0) | epochs (best) | best within 22 epochs | best overall | ball FDE@4s (best) |
+|---|---:|---:|---:|---:|
+| `thrm2` | 28 (23) | 1.829 / 7.26 | **1.819 / 7.23** | 14.15 |
+| `hrm_hist` | 31 (23) | 1.841 / 7.33 | 1.830 / 7.40 | 14.59 |
+| `thrm2_flat` | 29 (26) | 1.840 / 7.35 | 1.836 / 7.29 | 14.44 |
+| `tlstm2` | 22 (20) | 1.839 / 7.55 | 1.839 / 7.55 | 14.70 |
+| B3 | – (37) | – | 1.858 / 7.73 | – |
+
+**1. `thrm2` now has the lowest error on both, but players are still a tie.** The four temporal/HRM models span 0.020 m on players, which is seed noise.
+**2. The ball ranking holds:** HRM-family cores 7.23–7.40, LSTM 7.55, B3 7.73. `thrm2` vs B3 (−0.50) passes the 0.2 m gate; `thrm2` vs `tlstm2` (−0.32, or −0.29 within 22 epochs) does too, but is about the size of the largest ball seed noise.
+**3. `thrm2` vs `thrm2_flat` is still undecided** (−0.017 / −0.06 at their best). The earlier flat advantage on the ball at 18 epochs has gone. There is no evidence that separate timescales help.
+**4. The hierarchy diagnosis is unchanged.** `hrm_hist`: segments 2+ add nothing (−0.001 / +0.03 m when removed). `thrm2`: z_H is relied on (shuffled: +0.56 / +1.59 m) but is no slower than z_L (0.48 vs 0.45) and beats pooled agents on only 1 of 9 probes.
+
+## 2026-12-12: 10 s of history (data v3): `thrm2` gains nothing (seed 0)
+
+`train("thrm2")` with `DATA_VERSION = 3`, `runs/colab_v3/cand_thrm2_hrm_s0` (zip named `cand_thrm3_hrm_s0`; it is the `thrm2` model), 23 epochs, best 20, so patience hadn't run out. Analysis: `analysis/output/cand_thrm2_hrm_s0_v3/`.
+
+Its own `val` gives 1.808 / 7.27, which looks better than v2's 1.819 / 7.23 on players. **That comparison is invalid:** v3's `val` keeps 1,597 of v2's 2,022 windows, and they are easier. All models on the same 1,597 forecast windows (best checkpoints, metres):
+
+| | players ADE@4s | ball ADE@4s |
+|---|---:|---:|
+| `thrm2`, 4 s history (v2) | **1.775** | **7.11** |
+| `hrm_hist` (v2) | 1.788 | 7.26 |
+| `thrm2_flat` (v2) | 1.795 | 7.13 |
+| `tlstm2` (v2) | 1.795 | 7.44 |
+| `thrm2`, 10 s history (v3) | 1.808 | 7.27 |
+
+**1. 10 s of history is not better, and slightly worse:** +0.033 m players (95% bootstrap interval over blocks of windows: 0.018 to 0.049), +0.16 m ball (0.00 to 0.31). The intervals cover window sampling within one match, not seeds; the gaps are below our gates (0.04 / 0.2 m), so read this as "no gain", not "10 s hurts".
+**2. Confounded:** v3 has 23% fewer training windows (38,281 vs 49,410) and this run has fewer epochs (23 vs 28). Training v2 on only the v3-matched windows would separate history length from data size.
+**3. More history did not create a slow level.** z_H is still no slower than z_L (0.46 vs 0.45) and beats pooled agents on 2 of 9 probes by at most 0.029. The model leans on z_H more (shuffled: +0.96 / +2.03 m, against +0.56 / +1.59), so z_H carries more window-specific state, but that doesn't improve the forecast.
+**4. Decision: keep v2 for the paper.** For future work, a longer window alone is not the lever. Next candidates: a target that needs slow information (phase or possession supervision on z_H, or a 6–8 s forecast), and keeping the short-history windows by padding with `mask_obs` so that longer history doesn't cost training data.
+
+## 2026-12-14: `thrm2_flat` on data v2, seeds 1 and 2
+
+`train("thrm2_flat")` (Inayah's Colab T4), `runs/colab_v2/cand_thrm2_flat_hrm_s1` and `_s2`, data v2. Best epoch by `val` players ADE@4s. `val`, metres. Analysis reports added 2026-12-14 (next section).
+
+| seed | epochs saved | best epoch | players ADE@4s | ball ADE@4s | ball FDE@4s |
+|---|---:|---:|---:|---:|---:|
+| 0 | 29 | 26 | 1.836 | 7.29 | 14.44 |
+| 1 | 39 | 31 | 1.821 | 7.22 | 14.31 |
+| 2 | 40 | 32 | 1.819 | 7.19 | 14.22 |
+| mean ± sd | | | 1.825 ± 0.009 | 7.23 ± 0.05 | 14.32 ± 0.11 |
+
+**1. Seed spread is small:** 0.017 m on players and 0.10 m on ball, in line with the noise we assumed (~0.02 / ~0.1 m). The seed-0 result holds.
+**2. Seeds 1–2 trained longer** (best at epochs 31–32 against 26) and reach slightly lower errors (29 epochs saved for seed 0).
+**Still needed:** seeds 1–2 of `thrm2` for the headline pair.
+
+## 2026-12-14: seeds 1–2 for `thrm2_flat`, seed 1 for `thrm2` (data v2)
+
+`runs/colab_v2/cand_thrm2_flat_hrm_s{1,2}` (early stopping at epochs 39 / 40, best 31 / 32) and `cand_thrm2_hrm_s1` (early stopping at 27, best 19). Analyses: `analysis/output/cand_thrm2_flat_hrm_s{1,2}_v2/`, `cand_thrm2_hrm_s1_v2/`. `val`, metres; player / ball ADE@4s. Extends the `thrm2_flat` section above with `thrm2` seed 1, a matched-epoch comparison and the analyses.
+
+| | seed 0 | seed 1 | seed 2 | mean ± std, best overall | mean ± std, best within 27 epochs |
+|---|---|---|---|---|---|
+| `thrm2` (high level every 1 s) | 1.819 / 7.23 | 1.827 / 7.33 | – | 1.823 ± 0.006 / 7.28 ± 0.07 | 1.823 ± 0.006 / 7.28 ± 0.07 |
+| `thrm2_flat` (every frame) | 1.836 / 7.29 | 1.821 / 7.22 | 1.819 / 7.19 | 1.825 ± 0.009 / 7.23 ± 0.05 | 1.839 ± 0.006 / 7.30 ± 0.04 |
+| `hrm_hist` | 1.830 / 7.40 | | | | |
+| `tlstm2` | 1.839 / 7.55 | | | | |
+
+Seed 0 of `thrm2` (5 epochs without improvement) and `thrm2_flat` (3) were cut by the session limit before early stopping; seeds 1–2 ran to early stopping.
+
+**1. The fast/slow separation doesn't improve the end point.** Run to early stopping, the single-rate model ties the hierarchical one on players (1.825 vs 1.823) and is slightly better on the ball (7.23 vs 7.28), both within seed spread.
+**2. It does make training faster.** Within the first 22–27 epochs, `thrm2` leads `thrm2_flat` by about 0.016 m on players in every seed pairing (1.819–1.829 against 1.836–1.850); the flat model needs about 31 epochs to catch up. Same pattern as the static candidates (findings 2026-12-06): an early lead that closes. Report it as a convergence-speed effect, not an accuracy gain.
+**3. The ball gain over the LSTM now holds across 5 HRM runs:** every temporal HRM seed (7.19–7.33) is below `tlstm2` (7.55), by 0.22–0.36 m. **Caveat:** `tlstm2` is still one seed, and its run was cut by the session limit only 2 epochs after its best, so it may be under-trained. `tlstm2` seeds 1–2, run to early stopping, are now the comparison that matters most.
+**4. Players: still a tie** (1.819–1.836 across HRM seeds, LSTM 1.839).
+**5. The diagnosis replicates across seeds.** In all five temporal runs z_H is no slower than z_L (0.47–0.49 vs 0.45–0.46), beats pooled agents on at most 1 of 9 probes, and is heavily used (shuffled: +0.56 / +1.42 m for `thrm2` s1; +2.7–3.1 / +3.3–3.4 m for flat s1–2). Low-level attention stays local (1.9–2.4× uniform within 10 m), and match context costs +0.01–0.03 / +0.15–0.27 m when removed.
+
+## 2026-12-15: all v2 seeds except B3 1–2: the LSTM wins on players once trained long enough
+
+New: `thrm2` s2, `tlstm2` s1–2, `hrm_hist` s1–2 (`runs/colab_v2/`). Analysis of `thrm2` s2: `analysis/output/cand_thrm2_hrm_s2_v2/`. `val`, metres, player / ball ADE@4s at the best player epoch.
+
+| model | seed 0 | seed 1 | seed 2 | mean ± std | best epochs |
+|---|---|---|---|---|---|
+| `thrm2` | 1.819 / 7.23 | 1.827 / 7.33 | 1.818 / 7.33 | 1.822 ± 0.005 / 7.30 ± 0.06 | 23, 19, 29 |
+| `thrm2_flat` | 1.836 / 7.29 † | 1.821 / 7.22 | 1.819 / 7.19 | 1.825 ± 0.010 / 7.23 ± 0.05 | 26, 31, 32 |
+| `hrm_hist` | 1.830 / 7.40 | 1.817 / 7.44 † | 1.835 / 7.52 † | 1.827 ± 0.009 / 7.45 ± 0.06 | 23, 27, 28 |
+| `tlstm2` | 1.839 / 7.55 † | **1.789** / 7.62 | 1.807 / 7.75 ‡ | 1.812 ± 0.025 / 7.64 ± 0.10 | 20, 43, 53 |
+
+† cut by the session limit before early stopping (`thrm2_flat` s0: 3 epochs without improvement; `hrm_hist` s1: 5; `hrm_hist` s2: 0, still improving; `tlstm2` s0: 2, at epoch 22). ‡ reached the 60-epoch cap (7 without improvement).
+
+Paired bootstrap over the 80 `val` sequences, forecasts averaged over each model's 3 seeds (difference, 95% interval):
+
+| | players | ball |
+|---|---|---|
+| `thrm2` − `tlstm2` | +0.010 (−0.002, +0.021) | **−0.34 (−0.54, −0.18)** |
+| `thrm2` − `tlstm2` (LSTM seeds 1–2, which finished) | **+0.024 (+0.012, +0.034)** | **−0.38 (−0.62, −0.20)** |
+| `thrm2_flat` − `tlstm2` | +0.014 (+0.001, +0.027) | **−0.40 (−0.62, −0.22)** |
+| `hrm_hist` − `tlstm2` | +0.016 (+0.003, +0.030) | −0.18 (−0.47, +0.04) |
+| `thrm2` − `thrm2_flat` | −0.004 (−0.014, +0.006) | +0.06 (−0.04, +0.16) |
+
+**1. Changed: players are no longer a tie.** Trained to convergence, the LSTM is about 1% better on players. Its two finished seeds (1.789, 1.807) beat every HRM run (1.817–1.836). The gap is largest at short range: ADE@1s 0.230 against 0.248–0.250 for the HRMs, shrinking to about 0.01–0.02 m at 4 s.
+**2. Strengthened: the ball gain is real.** All six temporal and single-rate HRM runs (7.19–7.33) beat all three LSTM runs (7.55–7.75), from about 1 s onwards (equal before that) and in both phases (transition −0.21, settled −0.46 m for `thrm2`). Even at its lowest ball epoch, the LSTM reaches only 7.46. The static `hrm_hist`'s ball gain is not significant (two of its seeds are unfinished).
+**3. The LSTM converges much more slowly:** best epochs 43–53, against 19–32 for the temporal HRMs. At 20 epochs the HRMs lead on both; the LSTM overtakes them on players after about 35–40 epochs. The earlier "tie" came from an LSTM run cut at epoch 22.
+**4. Unchanged: the hierarchy speeds up training but not the final result.** `thrm2` vs `thrm2_flat` is a tie at the end, and within 20–27 epochs `thrm2` leads on players in every seed pairing (by 0.015–0.020 m). The `thrm2` s2 analysis matches the others: z_H 0.48 vs z_L 0.44 (no slower), 0 of 9 probes, shuffled z_H +0.49 / +1.43 m.
+**5. Reading:** a trade-off. A per-agent LSTM models each player's own motion best; agent attention plus a shared state in the HRM core models the ball, which depends on everyone. Match context (only the HRM gets it) still accounts for up to half of the ball gap. An LSTM with context would settle that.
+**To finish:** resume `tlstm2` s0 (most important: it is far from converged), `hrm_hist` s1–2, `thrm2_flat` s0, then B3 seeds 1–2 and one final `test` run.

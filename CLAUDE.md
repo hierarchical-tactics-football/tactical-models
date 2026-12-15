@@ -65,6 +65,7 @@ python3 tests/test_candidate_architectures.py   # every candidate model and core
 python3 -m candidate_architectures.train --list # candidate models; train one with --model NAME
 python3 -m viz.run --run runs/<run> --pick transition   # animate a window with a model's forecast (viz/README.md)
 python3 tests/test_viz.py
+python3 -m analysis.hrm_analysis --run runs/<hrm run> --control runs/<b3 run>   # is the hierarchy used? (analysis/plan.md)
 python3 scripts/check_b2.py         # metrics reproduce the constant-velocity reference
 python3 scripts/overfit_batch.py    # --core b3: a model must overfit one batch
 ```

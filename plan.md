@@ -68,6 +68,17 @@ These belong to later weeks or other repos. Don't start them here yet: carry-ove
 AdamW, lr 3e-4, batch 64, ≤ 60 epochs with early stopping on `val`, d = 128, y-reflection augmentation on train (`augment=True`), 3 seeds for reported numbers.
 
 ## Changelog
+- **2026-12-14**: `thrm2_flat` v2 seeds 1–2: 1.821 / 7.22 and 1.819 / 7.19 m; 3-seed mean 1.825 ± 0.009 / 7.23 ± 0.05 m.
+- **2026-12-11**: `hrm_hist` v2 (18 epochs, still improving): 1.841 / 7.42 m, ties temporal HRM; HRM-family cores beat B3/LSTM on the ball; hierarchy idle in all variants. Seeds next.
+- **2026-12-10**: `tlstm2` v2: 1.839 / 7.55 m; the temporal design carries most of the gain over B3; HRM modules add a small ball gain over LSTM (needs seeds).
+- **2026-12-10**: `thrm2_flat` v2: 1.836 / 7.29 m, ties `thrm2` on players and is better on the ball: the separate timescale doesn't help; the interacting temporal core does (vs `tlstm2` about 1.88 / 7.88).
+- **2026-12-08**: `thrm2` v2, 18 epochs: players 1.835, ball 7.48 m (best so far; B3 v2 1.858 / 7.73). Next: `thrm2_flat`, `hrm_hist`, `tlstm2` on v2.
+- **2026-12-08**: `thrm2` on data v2, 9 epochs (training): players 1.879, ball 7.53 m, ahead of B3 v2 at the same epoch; no overfitting (findings.md).
+- **2026-12-08**: `thrm2` (v1, seed 0): 1.95 / 7.96 m; local attention and slow high level, but overfits. Next: `thrm2` / `thrm2_flat` on data v2.
+- **2026-12-08**: `thrm` trained on Colab (2.01 / 8.25 m) and analysed: timescales separate, accuracy trails at short range. v2 models `thrm2`, `thrm2_flat`, `tlstm2` (damped-velocity start, local attention); notebook updated.
+- **2026-12-08**: temporal HRM (`thrm`) and its controls (`thrm_flat`, `tlstm`) in `candidate_architectures/temporal.py`; the HRM analysis supports them. Not trained yet.
+- **2026-12-08**: HRM + history retrained (seed 0, 1.87 / 7.58 m) and analysed: one HRM cycle matches the full loop; the high level is a global summary, not slow or team-specific (findings.md).
+- **2026-12-08**: `analysis/`: HRM analysis (knockouts, iteration dynamics, attention locality, slowness, probes) and action plan; first run on `refine` in findings.md. `tests/test_hrm_analysis.py`.
 - **2026-12-08**: `viz/`: forecast visualizer (animated game-state graph with true and predicted futures; `python3 -m viz.run`), `tests/test_viz.py`.
 - **2026-12-06:** Data version 2 support: `htf/data.py` loads a data-only folder (`HTF_DATA_ROOT=../data-pipeline/dataset-expansion/v2`, data-pipeline PR #1); `htf/train.py --train-matches` and `scripts/learning_curve.sh` (dataset-expansion Step 0, not run yet). See `../data-pipeline/dataset-expansion/handoff.md`.
 - **2026-12-06**: `st` and `refine` (partial) seed 0 trained; summary of the candidates in findings.md.

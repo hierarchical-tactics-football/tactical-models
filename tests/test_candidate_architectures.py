@@ -134,6 +134,8 @@ def test_kin_starts_at_damped_velocity_and_pointer_keeps_players():
         combo = _model("combo", "b3", jitter=False)               # rollout splits the anchor into chunks
         players = batch["agent_type"][0] != 2
         assert torch.allclose(combo(batch)[:, :, players], anchor[:, :, players], atol=1e-3)
+        for name in ("thrm2", "thrm2_flat", "tlstm2"):                 # v2 temporal models start there too
+            assert torch.allclose(_model(name, None, jitter=False)(batch), anchor, atol=1e-4), name
         p = _model("pointer", "b3")
         z = p.core(p.encoder(batch), batch)
         assert torch.equal(p(batch)[:, :, players], p.head(z, batch)[:, :, players])
