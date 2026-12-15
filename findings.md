@@ -406,7 +406,7 @@ Its own `val` gives 1.808 / 7.27, which looks better than v2's 1.819 / 7.23 on p
 
 ## 2026-12-14: `thrm2_flat` on data v2, seeds 1 and 2
 
-`train("thrm2_flat")` (Inayah's Colab T4), `runs/colab_v2/cand_thrm2_flat_hrm_s1` and `_s2`, data v2. Best epoch by `val` players ADE@4s. `val`, metres. No analysis report for these seeds (the checkpoints are in Inayah's Drive).
+`train("thrm2_flat")` (Inayah's Colab T4), `runs/colab_v2/cand_thrm2_flat_hrm_s1` and `_s2`, data v2. Best epoch by `val` players ADE@4s. `val`, metres. Analysis reports added 2026-12-14 (next section).
 
 | seed | epochs saved | best epoch | players ADE@4s | ball ADE@4s | ball FDE@4s |
 |---|---:|---:|---:|---:|---:|
@@ -421,12 +421,12 @@ Its own `val` gives 1.808 / 7.27, which looks better than v2's 1.819 / 7.23 on p
 
 ## 2026-12-14: seeds 1–2 for `thrm2_flat`, seed 1 for `thrm2` (data v2)
 
-`runs/colab_v2/cand_thrm2_flat_hrm_s{1,2}` (early stopping at epochs 39 / 40, best 31 / 32) and `cand_thrm2_hrm_s1` (early stopping at 27, best 19). Analyses: `analysis/output/cand_thrm2_flat_hrm_s{1,2}_v2/`, `cand_thrm2_hrm_s1_v2/`. `val`, metres; player / ball ADE@4s.
+`runs/colab_v2/cand_thrm2_flat_hrm_s{1,2}` (early stopping at epochs 39 / 40, best 31 / 32) and `cand_thrm2_hrm_s1` (early stopping at 27, best 19). Analyses: `analysis/output/cand_thrm2_flat_hrm_s{1,2}_v2/`, `cand_thrm2_hrm_s1_v2/`. `val`, metres; player / ball ADE@4s. Extends the `thrm2_flat` section above with `thrm2` seed 1, a matched-epoch comparison and the analyses.
 
 | | seed 0 | seed 1 | seed 2 | mean ± std, best overall | mean ± std, best within 27 epochs |
 |---|---|---|---|---|---|
 | `thrm2` (high level every 1 s) | 1.819 / 7.23 | 1.827 / 7.33 | – | 1.823 ± 0.006 / 7.28 ± 0.07 | 1.823 ± 0.006 / 7.28 ± 0.07 |
-| `thrm2_flat` (every frame) | 1.836 / 7.29 | 1.821 / 7.22 | 1.819 / 7.19 | 1.825 ± 0.010 / 7.23 ± 0.05 | 1.839 ± 0.006 / 7.30 ± 0.04 |
+| `thrm2_flat` (every frame) | 1.836 / 7.29 | 1.821 / 7.22 | 1.819 / 7.19 | 1.825 ± 0.009 / 7.23 ± 0.05 | 1.839 ± 0.006 / 7.30 ± 0.04 |
 | `hrm_hist` | 1.830 / 7.40 | | | | |
 | `tlstm2` | 1.839 / 7.55 | | | | |
 
