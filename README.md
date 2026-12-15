@@ -101,7 +101,7 @@ A **window** is 8 s: 4 s observed and 4 s forecast, at 5 Hz, with a new window e
 6. **Augmentation:** during training, each window is reflected across the pitch's long axis (y → −y) with probability 0.5.
 
 ### Splits
-Neighbouring windows overlap by up to 7 s, so a random split would put near-copies of test windows in training. We therefore **split by match**: whole matches go to train, validation or test. Validation and test are DFL matches, where almost every position is measured. Model and epoch selection use validation only. The test match was used once, for the final model.
+Neighbouring windows overlap by up to 7 s, so a random split would put near-copies of test windows in training. We therefore **split by match**: whole matches go to train, validation or test. Validation and test are DFL matches, where almost every position is measured. Model and epoch selection use validation only. The final model was chosen on validation; all models with three seeds were then compared on the test match.
 
 ## Training
 
@@ -136,19 +136,22 @@ Validation, mean ± std over 3 seeds (ADE@4s; FDE@4s is the 3-seed mean):
 | Single-rate HRM | 1.83 ± 0.01 | 4.28 | **7.23 ± 0.05** | 14.32 |
 | **Temporal HRM** (final) | 1.82 ± 0.01 | 4.26 | 7.30 ± 0.06 | 14.31 |
 
-**Test** (final model, 3 seeds; used once):
+**Test** (3 seeds per model, evaluated after the final model was chosen on validation):
 
 | model | player ADE | player FDE | ball ADE | ball FDE | player / ball ADE, transitions | player / ball ADE, settled |
 |---|---:|---:|---:|---:|---:|---:|
 | Constant velocity | 2.86 | 6.69 | 12.96 | 27.10 | 3.44 / 15.24 | 2.63 / 12.06 |
 | Damped velocity | 2.63 | 5.82 | 9.50 | 18.23 | 3.07 / 10.33 | 2.46 / 9.16 |
-| **Temporal HRM** | **1.70 ± 0.01** | **3.96** | **6.56 ± 0.02** | **12.97** | 1.99 / 7.78 | 1.59 / 6.08 |
+| Temporal LSTM | **1.68 ± 0.03** | 3.94 | 6.86 ± 0.05 | 13.51 | 2.00 / 8.10 | 1.56 / 6.37 |
+| Static HRM | 1.70 ± 0.00 | 3.97 | 6.74 ± 0.09 | 13.45 | 1.99 / 7.93 | 1.59 / 6.28 |
+| Single-rate HRM | 1.69 ± 0.01 | 3.92 | **6.46 ± 0.02** | 12.88 | 1.98 / 7.70 | 1.58 / 5.97 |
+| **Temporal HRM** (final) | 1.70 ± 0.01 | 3.96 | 6.56 ± 0.02 | 12.97 | 1.99 / 7.78 | 1.59 / 6.08 |
 
 ![Validation error by forecast time, and ball error relative to the LSTM](docs/figures/results.png)
 
 - **Ball: the HRM core is better.** All six temporal and single-rate HRM runs (7.19–7.33 m) beat all three LSTM runs (7.55–7.75 m). Averaged over seeds, the temporal HRM is 0.34 m better (95% bootstrap interval over the validation match's 80 sequences of play: 0.18 to 0.54 m), from about 1 s into the forecast onwards and in both transitions and settled play.
 - **Players: the LSTM is slightly better**, by about 0.02 m (1%), mostly at short range (0.23 against 0.25 m at 1 s). It also needs about twice as many epochs (43–53 against 19–29).
-- **The hierarchy is not why.** With its high level updating every frame, the HRM reaches the same error (1.83 / 7.23 against 1.82 / 7.30 m), only more slowly. Its "slow" state changes as much between windows 1 s apart as the fast states do, and holds little team-level information beyond an average of the players. It works as a shared summary that every agent reads, not as a slow planner. HRM's refinement segments do no useful work either: one segment matches four.
+- **The hierarchy is not why.** With its high level updating every frame, the HRM reaches the same error (1.83 / 7.23 against 1.82 / 7.30 m), only more slowly. On the test match it is slightly more accurate (1.69 / 6.46 against 1.70 / 6.56 m). Its "slow" state changes as much between windows 1 s apart as the fast states do, and holds little team-level information beyond an average of the players. It works as a shared summary that every agent reads, not as a slow planner. HRM's refinement segments do no useful work either: one segment matches four.
 - **Data mattered as much as architecture.** On the five DFL matches, the temporal HRM overfitted and lost to the graph-only model; with the SkillCorner matches it became one of the best.
 
 The examples above show the qualitative picture. Forecasts follow the flow of play and most passes, but are cautious when play branches: the median distance the ball travels in 4 s is 13.7 m in the forecasts against 18.5 m in reality.
