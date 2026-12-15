@@ -5,7 +5,7 @@
 
 For each (model, core): a smoke training run, the loss against CPU, and seconds per full training
 step (batch 64, after warm-up). Plus loader time and a resume check. The speed-up is against this
-project's M2 MPS numbers (plan.md). Exits 1 if anything fails.
+project's M2 MPS numbers (MPS below). Exits 1 if anything fails.
 """
 
 from __future__ import annotations
