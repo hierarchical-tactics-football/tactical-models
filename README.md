@@ -2,9 +2,9 @@
 
 **A graph neural network with a Hierarchical Reasoning Model (HRM) core that forecasts the next 4 s of play (22 players and the ball) from 4 s of soccer tracking data.** CSC413 course project, University of Toronto.
 
-![Temporal HRM, temporal LSTM and constant-velocity forecasts on a test window](docs/figures/test_transition.gif)
+![Temporal HRM, temporal LSTM and constant-velocity forecasts on a settled test window](docs/figures/test_settled.gif)
 
-*A hard test window (a transition), animated at real time: 4 s observed, then the true next 4 s (filled dots, solid paths) against each model's forecast (hollow markers, dashed paths). Blue: team in possession, attacking right. Orange: opponents. Black: ball.*
+*A test window in settled play, animated at real time: 4 s observed, then the true next 4 s (filled dots, solid paths) against each model's forecast (hollow markers, dashed paths). Blue: team in possession, attacking right. Orange: opponents. Black: ball. The window is a better-than-typical case, picked by a fixed rule: the 25th percentile of the temporal HRM's ball error among settled test windows in which the ball travels at least 15 m. The HRM follows the pass (ADE: ball 3.5 m, players 1.4 m); the LSTM (ball 9.0 m) and constant velocity (9.1 m) miss it. A typical failure is [example (b) below](#examples-on-the-test-set).*
 
 ## Introduction
 
@@ -105,7 +105,7 @@ Neighbouring windows overlap by up to 7 s, so a random split would put near-copi
 
 ## Training
 
-The loss is the mean Euclidean distance in metres between predicted and true positions, over all agents and steps with a measured target. AdamW (learning rate 3·10⁻⁴, weight decay 0.01), batch size 64, gradient norm clipped at 1, at most 60 epochs, stopping after 8 epochs without improvement, keeping the epoch with the lowest validation player error. About 6 min per epoch on a Colab T4 GPU.
+The loss is the mean Euclidean distance in metres between predicted and true positions, over all agents and steps with a measured target. AdamW (learning rate 3·10⁻⁴, weight decay 0.01), batch size 64, gradient norm clipped at 1, at most 60 epochs, stopping after 8 epochs without improvement, keeping the epoch with the lowest validation player error. For the temporal HRM, an epoch takes about 6 min on a Colab T4 GPU and under 2 min on a U of T lab RTX 4080, where some of the seeds were trained.
 
 ![Training curves of the final model, three seeds](docs/figures/training_curve.png)
 
@@ -113,7 +113,7 @@ The training loss (all agents, including the ball) keeps falling, while validati
 
 ### Hyperparameter tuning
 All tuning used the validation match.
-- **Shared settings.** An evolutionary architecture search over 40 configurations of the encoder, decoder, module sizes and training settings ([nas/](nas/)) left validation player error between 1.84 and 1.86 m, so we kept the defaults above (d = 128, 4 heads, 2 graph layers, learning rate 3·10⁻⁴).
+- **Shared settings.** An evolutionary architecture search ([nas/](nas/)) on the five DFL matches tried 88 configurations of the encoder, decoder, module sizes and training settings for the graph-only, LSTM and static HRM cores. We retrained the winners with three new seeds each (27 runs): no setting beat the defaults by more than seed noise (at most 0.016 m on players and 0.05 m on the ball), so we kept them (d = 128, 4 heads, 2 graph layers, learning rate 3·10⁻⁴). The search's own scores were optimistic: its best HRM scored 7.45 m on the ball on its search seed but 7.64 m on fresh seeds. It also showed the main pattern early: all 9 HRM runs beat all 9 LSTM runs on the ball (−0.24 m against the tuned LSTM), while players tied. The temporal models came later and were not searched.
 - **Structure mattered more than size.** We tried a series of designs ([candidate_architectures/](candidate_architectures/)) and diagnosed the HRM after each ([analysis/](analysis/)). The first HRM refined a static summary of the past, and its "slow" state turned out to change faster than its fast one. Stepping the core through time fixed that design problem. The damped-velocity starting point and the distance penalty in attention then reduced error from 2.01 to 1.95 m (players) and 8.25 to 7.96 m (ball) on the five-match data. Adding the SkillCorner matches (and fixing the velocity leak) brought it to 1.82 / 7.30 m.
 - **What didn't help:** a larger space-time Transformer encoder (it overfitted), more refinement segments, and 10 s instead of 4 s of history.
 
