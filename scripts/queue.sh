@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Next runs, in priority order (plan.md, "Next variants"). Each is the full schedule, seed 0
+# Next runs, in priority order. Each is the full schedule, seed 0
 # unless noted; about 25 min each on an M-series Mac at 23-32 s/epoch, 12 runs ~ 5 h.
 #
 #   bash scripts/queue.sh             # run everything, skipping runs that already have final_val.txt

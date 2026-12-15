@@ -1,6 +1,6 @@
 # Architecture search: plan
 
-Status (2026-11-24): **code written and smoke-tested; no real search has been run yet.** To run it, follow the runbook in §0. The root [plan.md](../plan.md) tracks the repo's status, and [findings.md](../findings.md) has the results this plan builds on.
+Status (2026-11-24): **code written and smoke-tested; no real search has been run yet.** To run it, follow the runbook in §0. [findings.md](../findings.md) has the results this plan builds on.
 
 ## Why a search, and the caution
 With 3 seeds, B3, the LSTM core and HRM tie on players (1.85–1.87 ± 0.02 m ADE@4s), and train ≈ val. The only consistent gain so far is HRM + history on the ball (7.63 vs 7.90 m), and the matching B3 + history control showed no gain at 18 epochs. We now want to search over the shared architecture and over HRM's module sizes, not only test changes one at a time.

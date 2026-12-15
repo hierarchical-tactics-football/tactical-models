@@ -1,6 +1,6 @@
 """Interchangeable cores between the shared encoder and decoder.
 
-The interface every core follows (frozen; see CLAUDE.md, "Architecture contract"):
+The interface every core follows (frozen; see README.md, "Model"):
 
     core = SomeCore(d)                 # d = encoder width
     z = core(x_tilde, batch)           # x_tilde (B, N, d) -> z (B, N, core.d_out)
@@ -92,7 +92,7 @@ class IdentityCore(Core):
 class LSTMCell(nn.Module):
     """Standard LSTM cell written out by hand (same equations as `nn.LSTMCell`).
 
-    Hand-written because `nn.GRUCell` returned NaN on the MPS backend (see plan.md); this keeps
+    Hand-written because `nn.GRUCell` returned NaN on the MPS backend (torch 2.1); this keeps
     the baseline safe from the same class of bug.
     """
 
