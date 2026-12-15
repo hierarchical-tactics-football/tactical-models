@@ -418,3 +418,22 @@ Its own `val` gives 1.808 / 7.27, which looks better than v2's 1.819 / 7.23 on p
 **1. Seed spread is small:** 0.017 m on players and 0.10 m on ball, in line with the noise we assumed (~0.02 / ~0.1 m). The seed-0 result holds.
 **2. Seeds 1–2 trained longer** (best at epochs 31–32 against 26) and reach slightly lower errors (29 epochs saved for seed 0).
 **Still needed:** seeds 1–2 of `thrm2` for the headline pair.
+
+## 2026-12-14: seeds 1–2 for `thrm2_flat`, seed 1 for `thrm2` (data v2)
+
+`runs/colab_v2/cand_thrm2_flat_hrm_s{1,2}` (early stopping at epochs 39 / 40, best 31 / 32) and `cand_thrm2_hrm_s1` (early stopping at 27, best 19). Analyses: `analysis/output/cand_thrm2_flat_hrm_s{1,2}_v2/`, `cand_thrm2_hrm_s1_v2/`. `val`, metres; player / ball ADE@4s.
+
+| | seed 0 | seed 1 | seed 2 | mean ± std, best overall | mean ± std, best within 27 epochs |
+|---|---|---|---|---|---|
+| `thrm2` (high level every 1 s) | 1.819 / 7.23 | 1.827 / 7.33 | – | 1.823 ± 0.006 / 7.28 ± 0.07 | 1.823 ± 0.006 / 7.28 ± 0.07 |
+| `thrm2_flat` (every frame) | 1.836 / 7.29 | 1.821 / 7.22 | 1.819 / 7.19 | 1.825 ± 0.010 / 7.23 ± 0.05 | 1.839 ± 0.006 / 7.30 ± 0.04 |
+| `hrm_hist` | 1.830 / 7.40 | | | | |
+| `tlstm2` | 1.839 / 7.55 | | | | |
+
+Seed 0 of `thrm2` (5 epochs without improvement) and `thrm2_flat` (3) were cut by the session limit before early stopping; seeds 1–2 ran to early stopping.
+
+**1. The fast/slow separation doesn't improve the end point.** Run to early stopping, the single-rate model ties the hierarchical one on players (1.825 vs 1.823) and is slightly better on the ball (7.23 vs 7.28), both within seed spread.
+**2. It does make training faster.** Within the first 22–27 epochs, `thrm2` leads `thrm2_flat` by about 0.016 m on players in every seed pairing (1.819–1.829 against 1.836–1.850); the flat model needs about 31 epochs to catch up. Same pattern as the static candidates (findings 2026-12-06): an early lead that closes. Report it as a convergence-speed effect, not an accuracy gain.
+**3. The ball gain over the LSTM now holds across 5 HRM runs:** every temporal HRM seed (7.19–7.33) is below `tlstm2` (7.55), by 0.22–0.36 m. **Caveat:** `tlstm2` is still one seed, and its run was cut by the session limit only 2 epochs after its best, so it may be under-trained. `tlstm2` seeds 1–2, run to early stopping, are now the comparison that matters most.
+**4. Players: still a tie** (1.819–1.836 across HRM seeds, LSTM 1.839).
+**5. The diagnosis replicates across seeds.** In all five temporal runs z_H is no slower than z_L (0.47–0.49 vs 0.45–0.46), beats pooled agents on at most 1 of 9 probes, and is heavily used (shuffled: +0.56 / +1.42 m for `thrm2` s1; +2.7–3.1 / +3.3–3.4 m for flat s1–2). Low-level attention stays local (1.9–2.4× uniform within 10 m), and match context costs +0.01–0.03 / +0.15–0.27 m when removed.
